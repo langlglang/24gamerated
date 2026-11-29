@@ -411,6 +411,7 @@ K-factors, `RATING_FLOOR`); matchmaking bands live in `server/src/matchmaking.ts
 | `RESEND_API_KEY` | For reset emails | [Resend](https://resend.com) API key. Mail is sent only when this and `MAIL_FROM` are both set. |
 | `MAIL_FROM` | For reset emails | Sender, e.g. `24 Rated <no-reply@yourdomain.com>`, on a domain verified in Resend. |
 | `APP_URL` | **In production** | Public base URL for links in emails, e.g. `https://two4gamerated.onrender.com`. Dev falls back to the Vite origin. |
+| `STATS_TOKEN` | No | 16+ characters. Turns on the owner's stats page at `/stats` (visitors, sources, pages, matches, sign-ups). Unset ⇒ the stats endpoint answers 404. Visitor counting itself needs only the database. |
 | `DB_POOL_MAX` | No | Postgres connections the server may hold, 1–100. Defaults to 10. |
 | `SENTRY_DSN` | No | Turns on error reports (server crashes and browser errors) to [Sentry](https://sentry.io). Unset ⇒ nothing is sent. |
 | `SENTRY_ENVIRONMENT` | No | Label for those reports. Defaults to `production` or `development`. |

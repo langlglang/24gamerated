@@ -5,7 +5,7 @@
  */
 const CONTACT = 'support@24game.online';
 const OPERATOR = 'the 24game.online team';
-const EFFECTIVE = 'November 21, 2026';
+const EFFECTIVE = 'November 29, 2026';
 
 function Back({ onHome }: { onHome: () => void }) {
   return (
@@ -73,6 +73,14 @@ function Privacy() {
           example, too many sign-in attempts), and server logs kept by our host. If something
           crashes in your browser, the page may send us the error message, the page address and
           your browser type.
+        </p>
+        <p>
+          <strong>Visit counts:</strong> to know how many people play and how they found the game,
+          we count page views without cookies. Each visit is counted under a code made from your IP
+          address and browser type with a random key that changes every day and is then deleted,
+          so visits can’t be linked across days or traced back to you. We keep the page, the site
+          that linked you here (or a campaign tag in the link), and daily totals; the daily codes
+          are deleted after two days.
         </p>
         <p>
           <strong>On your device:</strong> the game stores your sign-in token, your current game

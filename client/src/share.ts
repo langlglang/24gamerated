@@ -13,9 +13,20 @@ export function canNativeShare(): boolean {
 
 export type ShareOutcome = 'shared' | 'copied' | 'cancelled' | 'failed';
 
-export async function shareOrCopy(data: { text: string; url?: string }): Promise<ShareOutcome> {
+export async function shareOrCopy(data: {
+  text: string;
+  url?: string;
+  /** An image to share with the text, made only when the phone can share files. */
+  image?: () => Promise<Blob | null>;
+}): Promise<ShareOutcome> {
   if (canNativeShare()) {
     try {
+      const blob = data.image ? await data.image() : null;
+      const file = blob ? new File([blob], '24-result.png', { type: 'image/png' }) : null;
+      if (file && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], text: data.url ? `${data.text} ${data.url}` : data.text });
+        return 'shared';
+      }
       await navigator.share(data.url ? { text: data.text, url: data.url } : { text: data.text });
       return 'shared';
     } catch (err) {
