@@ -71,6 +71,7 @@ ${nav}</main>`,
   '/terms': { title: 'Terms of use – 24game.online', description: 'The terms for playing 24 on 24game.online.', sitemap: 0.2 },
   '/signin': { title: 'Sign in – 24', description: 'Sign in to play ranked 24.', noindex: true },
   '/ranked': { title: 'Ranked – 24', description: 'Ranked 1v1 matches of 24.', noindex: true },
+  '/stats': { title: 'Stats – 24', description: 'Site statistics.', noindex: true },
 };
 
 const ROOM: Page = {
@@ -144,4 +145,15 @@ export function sitemapXml(): string {
     )
     .join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+}
+
+/**
+ * The path a page view is counted under: a known page, "/room" for any invite
+ * link, or "/404". Keeps junk URLs out of the stats.
+ */
+export function analyticsPath(pathname: string): string {
+  const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  if (PAGES[clean]) return clean;
+  if (/^\/room\/[^/]*$/.test(clean)) return '/room';
+  return '/404';
 }

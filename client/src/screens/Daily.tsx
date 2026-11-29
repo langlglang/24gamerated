@@ -20,6 +20,7 @@ import {
 import { CombineBoard } from '../components/CombineBoard.js';
 import type { AuthApi } from '../useAuth.js';
 import { canNativeShare, shareOrCopy } from '../share.js';
+import { dailyResultImage } from '../shareImage.js';
 import { TurnUpright } from '../components/TurnUpright.js';
 
 // ------------------------------------------------------------ requests
@@ -637,7 +638,18 @@ function Solved({
   const firstSolver = stats ? (stats.mine ? stats.mine.fasterThanPct === null : stats.solvers === 0) : false;
 
   async function copy() {
-    const outcome = await shareOrCopy({ text: puzzleShareText(puzzle, mineTime, pct) });
+    const outcome = await shareOrCopy({
+      text: puzzleShareText(puzzle, mineTime, pct),
+      image: () =>
+        dailyResultImage({
+          number: puzzle.number,
+          target: puzzle.target,
+          timeLabel: formatDailyTime(mineTime),
+          pct,
+          buckets: stats?.buckets ?? [],
+          position: bucketPosition(stats?.buckets ?? [], mineTime),
+        }),
+    });
     if (outcome === 'copied') {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);

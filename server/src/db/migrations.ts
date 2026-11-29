@@ -167,4 +167,41 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE matches ADD COLUMN IF NOT EXISTS forfeit boolean NOT NULL DEFAULT false;
     `,
   },
+  {
+    name: '007_visitor_counts',
+    sql: `
+      -- Cookie-free visitor counts (server/src/analytics.ts). Nothing here
+      -- identifies a person: visitor ids are hashes under a random key that
+      -- exists for one day only, and raw ids are rolled up into daily totals
+      -- and deleted after two days.
+      CREATE TABLE IF NOT EXISTS page_views (
+        day    date NOT NULL,
+        path   text NOT NULL,
+        views  integer NOT NULL DEFAULT 0,
+        PRIMARY KEY (day, path)
+      );
+      CREATE TABLE IF NOT EXISTS visitors_seen (
+        day     date NOT NULL,
+        visitor text NOT NULL,
+        source  text NOT NULL,
+        PRIMARY KEY (day, visitor)
+      );
+      CREATE TABLE IF NOT EXISTS visitor_totals (
+        day      date NOT NULL,
+        source   text NOT NULL,
+        visitors integer NOT NULL,
+        PRIMARY KEY (day, source)
+      );
+      CREATE TABLE IF NOT EXISTS game_events (
+        day   date NOT NULL,
+        name  text NOT NULL,
+        count integer NOT NULL DEFAULT 0,
+        PRIMARY KEY (day, name)
+      );
+      CREATE TABLE IF NOT EXISTS visitor_salts (
+        day  date PRIMARY KEY,
+        salt text NOT NULL
+      );
+    `,
+  },
 ];

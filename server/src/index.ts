@@ -43,7 +43,9 @@ import {
 } from './db/challenges.js';
 import { isWellFormed } from './payloads.js';
 import { SlidingWindowLimiter } from './throttle.js';
-import { renderIndex, robotsTxt, sitemapXml } from './seo.js';
+import { analyticsPath, renderIndex, robotsTxt, sitemapXml } from './seo.js';
+import { flushAnalytics, recordEvent, recordView, sourceOf, startAnalytics, statsReport } from './analytics.js';
+import { timingSafeEqual } from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDist = path.resolve(here, CLIENT_DIST_RELATIVE);
@@ -477,6 +479,7 @@ io.on('connection', (socket) => {
       return;
     }
     const { room, playerId } = created;
+    recordEvent('room-created');
     seat(room, playerId);
     ack({
       ok: true,
@@ -591,7 +594,11 @@ io.on('connection', (socket) => {
     run('room:setTeam', (room, actorId) => room.setTeam(actorId, playerId, team));
   });
   socket.on('room:start', () => {
-    run('room:start', (room, playerId) => room.start(playerId));
+    run('room:start', (room, playerId) => {
+      const result = room.start(playerId);
+      if (result.ok) recordEvent('friends-match-started');
+      return result;
+    });
   });
   socket.on('game:buzz', () => {
     run('game:buzz', (room, playerId) => room.buzz(playerId));
@@ -956,6 +963,44 @@ app.post('/api/client-error', express.json({ limit: '8kb' }), (req, res) => {
   reportClientError(report);
   res.status(204).end();
 });
+// One page view from the app (see client/src/analytics.ts and server/src/analytics.ts).
+const hitsPerIp = new SlidingWindowLimiter(120, 60_000);
+app.post('/api/hit', express.json({ limit: '2kb' }), (req, res) => {
+  res.status(204).end();
+  const ip = req.ip ?? 'unknown';
+  if (!hitsPerIp.hit(ip)) return;
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  if (typeof b['path'] !== 'string') return;
+  const path = analyticsPath(b['path'].slice(0, 200));
+  const source = b['first'] === true ? sourceOf(b['ref'], b['utm'], req.hostname) : 'internal';
+  void recordView(path, ip, String(req.get('user-agent') ?? '').slice(0, 300), source).catch((err) =>
+    console.error('[analytics] view failed:', err instanceof Error ? err.message : err),
+  );
+});
+
+// Visitor and game counts for the site owner. Off unless STATS_TOKEN is set;
+// read it from /stats with that token.
+app.get('/api/admin/stats', (req, res) => {
+  const token = (process.env.STATS_TOKEN ?? '').trim();
+  const given = (req.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+  const ok =
+    token.length >= 16 &&
+    given.length === token.length &&
+    timingSafeEqual(Buffer.from(given), Buffer.from(token));
+  if (!ok || !isDatabaseConfigured()) {
+    res.status(404).json({ error: 'Not found' });
+    return;
+  }
+  const days = Math.min(Math.max(Number(req.query['days']) || 14, 1), 90);
+  res.set('Cache-Control', 'no-store');
+  statsReport(days)
+    .then((report) => res.json(report))
+    .catch((err) => {
+      console.error('[analytics] stats failed:', err);
+      res.status(500).json({ error: 'Could not load the stats.' });
+    });
+});
+
 // Unknown API routes and wrong methods answer in JSON like the rest of the API.
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found' });
@@ -1085,7 +1130,8 @@ function shutdown(signal: string): void {
   setTimeout(() => {
     io.close();
     httpServer.close(() => {
-      void closePool()
+      void flushAnalytics()
+        .then(() => closePool())
         .catch((err) => console.error('[db] pool close failed:', err))
         .then(() => flushMonitoring())
         .finally(() => process.exit(0));
@@ -1118,6 +1164,7 @@ async function boot(): Promise<void> {
   }
 
   warmDailyPuzzles();
+  startAnalytics();
   httpServer.listen(PORT, () => {
     console.log(`24gamerated server listening on http://localhost:${PORT}`);
   });
