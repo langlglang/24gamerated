@@ -187,3 +187,53 @@ export async function statsReport(n: number): Promise<StatsReport> {
   ]);
   return { days: days.map((d) => ({ ...d, events: d.events ?? {} })), sources, pages };
 }
+
+/** One line for the logs, e.g. "2026-11-28: 152 visitors (reddit.com 80, direct 40) · 410 page views · …". */
+export async function daySummary(day: string): Promise<string> {
+  const [totals, sources] = await Promise.all([
+    queryOne<{ visitors: number; views: number; accounts: number; ranked: number; solves: number; events: Record<string, number> | null }>(
+      `SELECT
+         (SELECT coalesce(sum(visitors), 0) FROM visitor_totals WHERE day = $1::date)::int
+           + (SELECT count(*) FROM visitors_seen WHERE day = $1::date)::int AS visitors,
+         (SELECT coalesce(sum(views), 0) FROM page_views WHERE day = $1::date)::int AS views,
+         (SELECT count(*) FROM users WHERE created_at::date = $1::date)::int AS accounts,
+         (SELECT count(*) FROM matches WHERE played_at::date = $1::date)::int AS ranked,
+         (SELECT count(*) FROM daily_solves WHERE day = $1::date)::int AS solves,
+         (SELECT jsonb_object_agg(name, count) FROM game_events WHERE day = $1::date) AS events`,
+      [day],
+    ),
+    query<{ source: string; visitors: number }>(
+      `SELECT source, sum(n)::int AS visitors FROM (
+         SELECT source, visitors AS n FROM visitor_totals WHERE day = $1::date
+         UNION ALL SELECT source, 1 FROM visitors_seen WHERE day = $1::date
+       ) x GROUP BY source ORDER BY visitors DESC LIMIT 5`,
+      [day],
+    ),
+  ]);
+  const t = totals ?? { visitors: 0, views: 0, accounts: 0, ranked: 0, solves: 0, events: null };
+  const ev = t.events ?? {};
+  const from = sources.length ? ` (${sources.map((s) => `${s.source} ${s.visitors}`).join(', ')})` : '';
+  return (
+    `${day}: ${t.visitors} visitors${from} · ${t.views} page views · ${ev['room-created'] ?? 0} rooms · ` +
+    `${ev['friends-match-started'] ?? 0} friend matches · ${t.ranked} ranked · ${t.accounts} sign-ups · ${t.solves} daily solves`
+  );
+}
+
+/**
+ * Write yesterday's summary to the server log once, shortly after midnight
+ * UTC, so the numbers can be read in Render's logs without running anything.
+ */
+export function startDailySummary(): void {
+  if (!isDatabaseConfigured()) return;
+  let logged = today();
+  setInterval(() => {
+    const now = today();
+    if (now === logged) return;
+    logged = now;
+    const yesterday = new Date(Date.parse(`${now}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    void flushAnalytics()
+      .then(() => daySummary(yesterday))
+      .then((line) => console.log(`[stats] ${line}`))
+      .catch((err) => console.error('[stats] summary failed:', err instanceof Error ? err.message : err));
+  }, 5 * 60_000).unref();
+}
