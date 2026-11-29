@@ -129,9 +129,13 @@ function clearThrottle(key: string): void {
   attempts.delete(key);
 }
 
-/** New accounts per sender IP. Generous, for shared school or office networks. */
+/**
+ * New accounts per sender IP. A whole school or office can share one address,
+ * so this allows a few classes signing up in the same hour while still
+ * stopping one machine from creating accounts by the thousand.
+ */
 const REGISTER_WINDOW_MS = 60 * 60_000;
-const REGISTER_PER_IP = 20;
+const REGISTER_PER_IP = 100;
 
 /** Password-reset requests: per sender IP, and per target address. */
 const FORGOT_WINDOW_MS = 60 * 60_000;
