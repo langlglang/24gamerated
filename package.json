@@ -22,6 +22,7 @@
     "smoke": "node scripts/smoke.mjs",
     "migrate": "npm run build:shared && npm run build:server && npm run migrate --workspace=server",
     "delete-account": "npm run build:shared && npm run build:server && npm run delete-account --workspace=server --",
+    "stats": "npm run build:shared && npm run build:server && npm run stats --workspace=server --",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "devDependencies": {

@@ -11,6 +11,7 @@
     "test": "vitest run",
     "migrate": "node dist/db/migrate-cli.js",
     "delete-account": "node dist/db/delete-account-cli.js",
+    "stats": "node dist/db/stats-cli.js",
     "start": "node dist/index.js"
   },
   "dependencies": {

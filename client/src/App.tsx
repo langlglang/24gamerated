@@ -41,7 +41,6 @@ import { NotFound } from './screens/NotFound.js';
 import { Legal } from './screens/Legal.js';
 import { HowToPlay } from './screens/HowToPlay.js';
 import { Solver } from './screens/Solver.js';
-import { Stats } from './screens/Stats.js';
 import { trackView } from './analytics.js';
 import { Ranked } from './screens/Ranked.js';
 import { Training } from './screens/Training.js';
@@ -57,8 +56,7 @@ type RoutedScreen =
   | 'privacy'
   | 'terms'
   | 'howto'
-  | 'solver'
-  | 'stats';
+  | 'solver';
 /** Screens with no address of their own: they keep whatever URL was typed. */
 type Screen = RoutedScreen | 'notFound' | 'roomNotFound';
 
@@ -73,7 +71,6 @@ const PATHS: Record<RoutedScreen, string> = {
   terms: '/terms',
   howto: '/how-to-play',
   solver: '/solver',
-  stats: '/stats',
 };
 
 /** Tab titles; the server sends the same ones (server/src/seo.ts) for search and previews. */
@@ -87,7 +84,6 @@ const TITLES: Record<Screen, string> = {
   terms: 'Terms of use – 24game.online',
   howto: 'How to play 24: rules, examples and tips',
   solver: '24 game solver – every solution for any four numbers',
-  stats: 'Stats – 24',
   notFound: 'Page not found – 24',
   roomNotFound: 'Room not found – 24',
 };
@@ -167,8 +163,8 @@ export default function App() {
 
   useEffect(() => {
     document.title = roomCode ? `Room ${roomCode} – 24` : TITLES[screen];
-    // Count the view (the owner's stats page itself isn't counted).
-    if (screen !== 'stats' && !resetToken) {
+    // Count the view (see client/src/analytics.ts).
+    if (!resetToken) {
       trackView(roomCode ? `/room/${roomCode}` : screen === 'notFound' || screen === 'roomNotFound' ? window.location.pathname : PATHS[screen]);
     }
   }, [screen, roomCode, resetToken]);
@@ -329,8 +325,6 @@ export default function App() {
           onPlay={() => setScreen('home')}
           onSolver={() => setScreen('solver')}
         />
-      ) : screen === 'stats' ? (
-        <Stats onHome={() => setScreen('home')} />
       ) : screen === 'solver' ? (
         <Solver onHome={() => setScreen('home')} onHowTo={() => setScreen('howto')} />
       ) : screen === 'privacy' || screen === 'terms' ? (

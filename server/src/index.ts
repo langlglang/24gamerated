@@ -44,8 +44,7 @@ import {
 import { isWellFormed } from './payloads.js';
 import { SlidingWindowLimiter } from './throttle.js';
 import { analyticsPath, renderIndex, robotsTxt, sitemapXml } from './seo.js';
-import { flushAnalytics, recordEvent, recordView, sourceOf, startAnalytics, statsReport } from './analytics.js';
-import { timingSafeEqual } from 'node:crypto';
+import { flushAnalytics, recordEvent, recordView, sourceOf, startAnalytics, startDailySummary } from './analytics.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientDist = path.resolve(here, CLIENT_DIST_RELATIVE);
@@ -978,29 +977,6 @@ app.post('/api/hit', express.json({ limit: '2kb' }), (req, res) => {
   );
 });
 
-// Visitor and game counts for the site owner. Off unless STATS_TOKEN is set;
-// read it from /stats with that token.
-app.get('/api/admin/stats', (req, res) => {
-  const token = (process.env.STATS_TOKEN ?? '').trim();
-  const given = (req.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
-  const ok =
-    token.length >= 16 &&
-    given.length === token.length &&
-    timingSafeEqual(Buffer.from(given), Buffer.from(token));
-  if (!ok || !isDatabaseConfigured()) {
-    res.status(404).json({ error: 'Not found' });
-    return;
-  }
-  const days = Math.min(Math.max(Number(req.query['days']) || 14, 1), 90);
-  res.set('Cache-Control', 'no-store');
-  statsReport(days)
-    .then((report) => res.json(report))
-    .catch((err) => {
-      console.error('[analytics] stats failed:', err);
-      res.status(500).json({ error: 'Could not load the stats.' });
-    });
-});
-
 // Unknown API routes and wrong methods answer in JSON like the rest of the API.
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found' });
@@ -1165,6 +1141,7 @@ async function boot(): Promise<void> {
 
   warmDailyPuzzles();
   startAnalytics();
+  startDailySummary();
   httpServer.listen(PORT, () => {
     console.log(`24gamerated server listening on http://localhost:${PORT}`);
   });

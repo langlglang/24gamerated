@@ -55,6 +55,7 @@ To play across devices on your LAN, run `npm run build && npm start` and hit `ht
 | `npm run build` | Builds shared → client → server |
 | `npm start` | Runs the built server, which also serves the built client |
 | `npm run migrate` | Applies database migrations (the server also does this on boot) |
+| `npm run stats -- [days]` | Visitors, where they came from, pages, rooms, matches, sign-ups and daily solves for the last N days (default 14). Needs `DATABASE_URL`. The server also logs one `[stats]` line for each finished day. |
 | `npm run delete-account -- <username or email>` | Shows what a privacy deletion would remove; add `--yes` to delete the account, its matches, daily results and follows |
 | `npm run smoke` | End-to-end check of guest play against a running server |
 | `npm run smoke -- --rated` / `node scripts/smoke-rated.mjs` | End-to-end check of the rated surface |
@@ -411,7 +412,6 @@ K-factors, `RATING_FLOOR`); matchmaking bands live in `server/src/matchmaking.ts
 | `RESEND_API_KEY` | For reset emails | [Resend](https://resend.com) API key. Mail is sent only when this and `MAIL_FROM` are both set. |
 | `MAIL_FROM` | For reset emails | Sender, e.g. `24 Rated <no-reply@yourdomain.com>`, on a domain verified in Resend. |
 | `APP_URL` | **In production** | Public base URL for links in emails, e.g. `https://two4gamerated.onrender.com`. Dev falls back to the Vite origin. |
-| `STATS_TOKEN` | No | 16+ characters. Turns on the owner's stats page at `/stats` (visitors, sources, pages, matches, sign-ups). Unset ⇒ the stats endpoint answers 404. Visitor counting itself needs only the database. |
 | `DB_POOL_MAX` | No | Postgres connections the server may hold, 1–100. Defaults to 10. |
 | `SENTRY_DSN` | No | Turns on error reports (server crashes and browser errors) to [Sentry](https://sentry.io). Unset ⇒ nothing is sent. |
 | `SENTRY_ENVIRONMENT` | No | Label for those reports. Defaults to `production` or `development`. |
