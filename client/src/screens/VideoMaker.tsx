@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { rankLabel } from '@24game/shared';
-import { H, HOOKS, INTRO_S, W, drawFrame, totalSeconds, type VideoPuzzle } from '../videoFrames.js';
+import { H, HOOKS, INTRO_S, OUTRO_S, W, drawFrame, totalSeconds, type VideoPuzzle } from '../videoFrames.js';
+import { scheduleMusic } from '../videoMusic.js';
 import { randomHand, type HandChoice, type VideoHand } from '../videoHands.js';
 
 const CHOICES: { value: HandChoice; label: string }[] = [
@@ -20,34 +21,6 @@ function readEpisode(): number {
     return Number.isInteger(n) && n > 0 ? n : 1;
   } catch {
     return 1;
-  }
-}
-
-/** Ticks through the countdown (sharper for the last three), then a chime on the reveal. */
-function scheduleSounds(audio: AudioContext, out: AudioNode, countdown: number, solvable: boolean): void {
-  const start = audio.currentTime + INTRO_S;
-  const tone = (at: number, freq: number, length: number, volume: number, type: OscillatorType) => {
-    const osc = audio.createOscillator();
-    const gain = audio.createGain();
-    osc.type = type;
-    osc.frequency.value = freq;
-    gain.gain.setValueAtTime(volume, at);
-    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
-    osc.connect(gain).connect(out);
-    osc.start(at);
-    osc.stop(at + length);
-  };
-  for (let s = 0; s < countdown; s++) {
-    const last = countdown - s <= 3;
-    tone(start + s, last ? 1320 : 880, 0.05, last ? 0.22 : 0.1, 'square');
-  }
-  const end = start + countdown;
-  if (solvable) {
-    tone(end, 660, 0.25, 0.3, 'sine');
-    tone(end + 0.12, 990, 0.5, 0.3, 'sine');
-  } else {
-    tone(end, 330, 0.25, 0.3, 'triangle');
-    tone(end + 0.15, 220, 0.6, 0.3, 'triangle');
   }
 }
 
@@ -128,6 +101,17 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
 
   useEffect(() => () => stopRef.current(), []);
 
+  // For reviewing the design: window.__videoFrame(t) renders the current hand at t seconds as a PNG data URL.
+  useEffect(() => {
+    (window as unknown as Record<string, unknown>).__videoFrame = (t: number) => {
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      drawFrame(c.getContext('2d')!, puzzleFor(hand, episode), countdown, t);
+      return c.toDataURL('image/png');
+    };
+  });
+
   /** Play one video on the canvas; with `record`, resolve with the recorded file. */
   async function run(h: VideoHand, ep: number, record: boolean): Promise<Blob | null> {
     const canvas = canvasRef.current;
@@ -158,7 +142,13 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
         await new Promise((r) => setTimeout(r, 33));
       }
     }
-    scheduleSounds(audio, record ? dest : audio.destination, countdown, h.answer !== null || !reveal);
+    scheduleMusic(audio, record ? dest : audio.destination, {
+      start: audio.currentTime + 0.02,
+      intro: INTRO_S,
+      countdown,
+      outro: OUTRO_S,
+      ending: !reveal ? 'ask' : h.answer === null ? 'none' : 'solved',
+    });
 
     const total = totalSeconds(countdown);
     return new Promise((resolve) => {
@@ -294,7 +284,7 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
             <option value="rotate">Rotate through all of them</option>
             {HOOKS.map((h, i) => (
               <option key={h} value={i}>
-                {h}
+                {h.replace(' | ', ' ')}
               </option>
             ))}
           </select>

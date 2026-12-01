@@ -12,7 +12,9 @@ export interface VideoHand {
   difficulty: Difficulty;
 }
 
-const WHOLE = { fractions: false, negatives: true } as const;
+// Answers avoid negative steps (J − K = −2 reads as a trick). That never
+// changes whether a hand is solvable, only which answer is shown.
+const WHOLE = { fractions: false, negatives: false } as const;
 const OPEN = { fractions: true, negatives: true } as const;
 
 /**
@@ -26,7 +28,68 @@ const FRACTION_ONLY: readonly (readonly number[])[] = [
   [3, 3, 8, 8], [4, 4, 7, 7], [5, 5, 7, 11], [5, 7, 7, 11],
 ];
 
-const pretty = (expr: string) => expr.replace(/\*/g, '×').replace(/\//g, '÷').replace(/ - /g, ' − ');
+type Node = { n: string } | { op: string; l: Node; r: Node };
+
+/** Parse the solver's "a + b * (c - d)" into a tree. */
+function parse(expr: string): Node {
+  const toks = expr.match(/\d+|[-+*/()]/g) ?? [];
+  let i = 0;
+  const atom = (): Node => {
+    const t = toks[i++]!;
+    if (t === '(') {
+      const e = sum();
+      i++; // ')'
+      return e;
+    }
+    return { n: t };
+  };
+  const product = (): Node => {
+    let l = atom();
+    while (toks[i] === '*' || toks[i] === '/') {
+      const op = toks[i++]!;
+      l = { op, l, r: atom() };
+    }
+    return l;
+  };
+  const sum = (): Node => {
+    let l = product();
+    while (toks[i] === '+' || toks[i] === '-') {
+      const op = toks[i++]!;
+      l = { op, l, r: product() };
+    }
+    return l;
+  };
+  return sum();
+}
+
+const PREC: Record<string, number> = { '+': 1, '-': 1, '*': 2, '/': 2 };
+const SYMBOL: Record<string, string> = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+
+/**
+ * Write the answer so it is also right read strictly left to right, as most
+ * viewers read it: a × or ÷ that comes after a + or − gets its own brackets
+ * ("4 + (4 × J)"), on top of the brackets precedence needs.
+ */
+function render(node: Node): string {
+  if ('n' in node) return node.n;
+  // a + (b × c) reads more simply as b × c + a, which is right both ways
+  // without extra brackets. Only for +, which can swap its operands freely.
+  if (node.op === '+' && !('n' in node.r) && PREC[node.r.op] === 2 && ('n' in node.l || PREC[node.l.op] === 1)) {
+    return render({ op: '+', l: node.r, r: node.l });
+  }
+  const side = (child: Node, right: boolean) => {
+    const text = render(child);
+    if ('n' in child) return text;
+    const needs =
+      PREC[child.op]! < PREC[node.op]! ||
+      (right && PREC[child.op] === PREC[node.op] && (node.op === '-' || node.op === '/')) ||
+      (right && PREC[node.op] === 1 && PREC[child.op] === 2);
+    return needs ? `(${text})` : text;
+  };
+  return `${side(node.l, false)} ${SYMBOL[node.op]} ${side(node.r, true)}`;
+}
+
+const pretty = (expr: string) => render(parse(expr));
 const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)]!;
 
 /** Four real cards (distinct suits per rank) for these ranks, in shuffled order. */
@@ -63,7 +126,8 @@ export function randomHand(choice: HandChoice): VideoHand {
   }
   if (difficulty === 'hard') {
     const ranks = pick(FRACTION_ONLY);
-    return { cards: dealRanks(ranks), answer: pretty(simplest(allSolutions(ranks, OPEN))), difficulty };
+    const ways = allSolutions(ranks, { fractions: true, negatives: false });
+    return { cards: dealRanks(ranks), answer: pretty(simplest(ways.length ? ways : allSolutions(ranks, OPEN))), difficulty };
   }
   for (let tries = 0; tries < 5000; tries++) {
     const ranks = Array.from({ length: 4 }, () => 1 + Math.floor(Math.random() * 13));
