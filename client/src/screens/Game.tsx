@@ -26,6 +26,8 @@ interface Props {
   onCombine: (step: CombineStep) => void;
   onPlayAgain: () => void;
   onLeave: () => void;
+  /** Bumped when the browser Back button is pressed mid-match: asks to leave. */
+  leaveRequest?: number;
 }
 
 export function Game({
@@ -39,8 +41,13 @@ export function Game({
   onCombine,
   onPlayAgain,
   onLeave,
+  leaveRequest = 0,
 }: Props) {
   const [confirmingLeave, setConfirmingLeave] = useState(false);
+  // The browser's Back button mid-match asks before leaving.
+  useEffect(() => {
+    if (leaveRequest > 0) setConfirmingLeave(true);
+  }, [leaveRequest]);
   // The match ending under an open dialog makes the question moot; don't
   // let it reappear when the next match starts.
   const matchOver = state.phase === 'match-result';
