@@ -41,6 +41,7 @@ import { NotFound } from './screens/NotFound.js';
 import { Legal } from './screens/Legal.js';
 import { HowToPlay } from './screens/HowToPlay.js';
 import { Solver } from './screens/Solver.js';
+import { VideoMaker } from './screens/VideoMaker.js';
 import { trackView } from './analytics.js';
 import { Ranked } from './screens/Ranked.js';
 import { Training } from './screens/Training.js';
@@ -56,7 +57,8 @@ type RoutedScreen =
   | 'privacy'
   | 'terms'
   | 'howto'
-  | 'solver';
+  | 'solver'
+  | 'video';
 /** Screens with no address of their own: they keep whatever URL was typed. */
 type Screen = RoutedScreen | 'notFound' | 'roomNotFound';
 
@@ -71,6 +73,7 @@ const PATHS: Record<RoutedScreen, string> = {
   terms: '/terms',
   howto: '/how-to-play',
   solver: '/solver',
+  video: '/video',
 };
 
 /** Tab titles; the server sends the same ones (server/src/seo.ts) for search and previews. */
@@ -84,6 +87,7 @@ const TITLES: Record<Screen, string> = {
   terms: 'Terms of use – 24game.online',
   howto: 'How to play 24: rules, examples and tips',
   solver: '24 game solver – every solution for any four numbers',
+  video: 'Daily video – 24',
   notFound: 'Page not found – 24',
   roomNotFound: 'Room not found – 24',
 };
@@ -325,6 +329,8 @@ export default function App() {
           onPlay={() => setScreen('home')}
           onSolver={() => setScreen('solver')}
         />
+      ) : screen === 'video' ? (
+        <VideoMaker onHome={() => setScreen('home')} />
       ) : screen === 'solver' ? (
         <Solver onHome={() => setScreen('home')} onHowTo={() => setScreen('howto')} />
       ) : screen === 'privacy' || screen === 'terms' ? (
