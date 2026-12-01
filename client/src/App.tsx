@@ -42,6 +42,27 @@ import { Legal } from './screens/Legal.js';
 import { HowToPlay } from './screens/HowToPlay.js';
 import { Solver } from './screens/Solver.js';
 import { trackView } from './analytics.js';
+import { WelcomeDialog } from './components/WelcomeDialog.js';
+
+/** Screens where a first-time visitor gets the rules popup. */
+const WELCOME_ON: readonly Screen[] = ['home', 'daily', 'training', 'ranked'];
+const WELCOME_SEEN = '24game.welcomeSeen'; // sessionStorage: once per visit
+const welcomeHiddenKey = (userId: string) => `24game.welcomeHidden.${userId}`; // localStorage
+
+function storageGet(store: () => Storage, key: string): string | null {
+  try {
+    return store().getItem(key);
+  } catch {
+    return null;
+  }
+}
+function storageSet(store: () => Storage, key: string, value: string): void {
+  try {
+    store().setItem(key, value);
+  } catch {
+    // Private mode or storage off: the popup may show again, which is fine.
+  }
+}
 import { Ranked } from './screens/Ranked.js';
 import { Training } from './screens/Training.js';
 import { useAuth } from './useAuth.js';
@@ -169,9 +190,37 @@ export default function App() {
     }
   }, [screen, roomCode, resetToken]);
 
-  // Back / forward buttons.
+  // Keep-awake while in a room. Game traffic runs over a WebSocket, which a
+  // host may not count as activity: Render's free plan put the server to sleep
+  // mid-game, dropping every room. A tiny HTTP request every few minutes
+  // counts. (Unneeded on an always-on plan, harmless there.)
   useEffect(() => {
-    const onPop = () => setScreen(screenFromPath(window.location.pathname));
+    if (!roomCode) return;
+    const ping = () => void fetch('/healthz', { cache: 'no-store' }).catch(() => {});
+    const id = window.setInterval(ping, 4 * 60_000);
+    return () => window.clearInterval(id);
+  }, [roomCode]);
+
+  // Back / forward buttons. In a room, Back means "leave the room": from the
+  // lobby or a finished match it leaves straight away; mid-match it stays put
+  // and asks first, so a stray swipe doesn't throw anyone out of a game.
+  const [leaveRequest, setLeaveRequest] = useState(0);
+  const roomRef = useRef<{ code: string; phase: string } | null>(null);
+  roomRef.current = game.state ? { code: game.state.roomCode, phase: game.state.phase } : null;
+  const leaveRef = useRef(game.leave);
+  leaveRef.current = game.leave;
+  useEffect(() => {
+    const onPop = () => {
+      const room = roomRef.current;
+      if (room && (room.phase === 'lobby' || room.phase === 'match-result')) {
+        leaveRef.current();
+      } else if (room) {
+        window.history.pushState(null, '', `/room/${room.code}`);
+        setLeaveRequest((n) => n + 1);
+        return;
+      }
+      setScreen(screenFromPath(window.location.pathname));
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -242,8 +291,33 @@ export default function App() {
     setScreen('home');
   };
 
+  // The rules popup: once per visit for guests; signed-in players can turn it
+  // off for good (per account, on this device). Decided once auth has loaded,
+  // never over a room in progress.
+  const [welcome, setWelcome] = useState(false);
+  const welcomeDecided = useRef(false);
+  useEffect(() => {
+    if (welcomeDecided.current || auth.loading || resetToken) return;
+    welcomeDecided.current = true;
+    if (roomCode || !WELCOME_ON.includes(screen)) return;
+    if (storageGet(() => sessionStorage, WELCOME_SEEN)) return;
+    if (auth.user && storageGet(() => localStorage, welcomeHiddenKey(auth.user.id))) return;
+    setWelcome(true);
+  }, [auth.loading, auth.user, roomCode, screen, resetToken]);
+  const closeWelcome = (dontShowAgain: boolean) => {
+    setWelcome(false);
+    storageSet(() => sessionStorage, WELCOME_SEEN, '1');
+    if (dontShowAgain && auth.user) storageSet(() => localStorage, welcomeHiddenKey(auth.user.id), '1');
+  };
+
   return (
     <div className="min-h-full">
+      <WelcomeDialog
+        open={welcome}
+        signedIn={Boolean(auth.user)}
+        onClose={closeWelcome}
+        onRules={() => setScreen('howto')}
+      />
       {game.notice && (
         <button
           type="button"
@@ -301,6 +375,7 @@ export default function App() {
             onCombine={game.combine}
             onPlayAgain={game.playAgain}
             onLeave={leaveRoom}
+            leaveRequest={leaveRequest}
           />
         )
       ) : screen === 'auth' ? (

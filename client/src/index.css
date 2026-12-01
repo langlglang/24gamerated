@@ -85,7 +85,7 @@
   .turn-upright {
     @apply fixed inset-0 z-50 hidden flex-col items-center justify-center gap-2 bg-paper p-6 text-center;
   }
-  @media (orientation: landscape) and (max-height: 500px) {
+  @media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
     .turn-upright {
       display: flex;
     }
