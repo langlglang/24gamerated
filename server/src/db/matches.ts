@@ -77,6 +77,8 @@ export async function recordRatedMatch(input: RecordMatchInput): Promise<Recorde
       { rating: playerA.rating, ratedGames: playerA.rated_games },
       { rating: playerB.rating, ratedGames: playerB.rated_games },
       result,
+      // A forfeit counts as a plain win or loss; otherwise the margin scales it.
+      forfeitedBy ? undefined : Math.abs(scoreA - scoreB),
     );
 
     const inserted = await client.query<{ id: string }>(

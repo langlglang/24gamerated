@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  marginMultiplier,
   ELITE_THRESHOLD,
   K_ELITE,
   K_PROVISIONAL,
@@ -152,5 +153,31 @@ describe('helpers', () => {
     expect(formatDelta(18)).toBe('+18');
     expect(formatDelta(-12)).toBe('−12');
     expect(formatDelta(0)).toBe('0');
+  });
+});
+
+describe('margin of victory', () => {
+  const even = { rating: 1500, ratedGames: 50 };
+  it('scales with the margin: a typical 3-point win is the baseline', () => {
+    expect(marginMultiplier(3, 1500, 1500)).toBeCloseTo(1, 5);
+    expect(marginMultiplier(1, 1500, 1500)).toBeCloseTo(0.5, 5);
+    expect(marginMultiplier(7, 1500, 1500)).toBeCloseTo(1.5, 5);
+    expect(marginMultiplier(13, 1500, 1500)).toBeLessThanOrEqual(2);
+    expect(marginMultiplier(0, 1500, 1500)).toBe(1);
+  });
+  it('gives a bigger win a bigger change, for both players equally', () => {
+    const close = ratedOutcome(even, even, 1, 1);
+    const normal = ratedOutcome(even, even, 1, 3);
+    const rout = ratedOutcome(even, even, 1, 12);
+    expect(close.a.delta).toBeLessThan(normal.a.delta);
+    expect(normal.a.delta).toBeLessThan(rout.a.delta);
+    expect(rout.a.delta).toBe(-rout.b.delta);
+  });
+  it('damps a favourite running up the score and rewards an underdog doing it', () => {
+    expect(marginMultiplier(10, 1900, 1300)).toBeLessThan(marginMultiplier(10, 1300, 1900));
+  });
+  it('treats no margin (forfeit) and draws like before', () => {
+    expect(ratedOutcome(even, even, 1)).toEqual(ratedOutcome(even, even, 1, 3));
+    expect(ratedOutcome(even, even, 0.5, 4)).toEqual(ratedOutcome(even, even, 0.5));
   });
 });
