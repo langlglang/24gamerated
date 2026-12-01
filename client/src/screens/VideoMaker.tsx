@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { rankLabel } from '@24game/shared';
-import { H, INTRO_S, W, drawFrame, totalSeconds, type VideoPuzzle } from '../videoFrames.js';
+import { H, HOOKS, INTRO_S, W, drawFrame, totalSeconds, type VideoPuzzle } from '../videoFrames.js';
 import { randomHand, type HandChoice, type VideoHand } from '../videoHands.js';
 
 const CHOICES: { value: HandChoice; label: string }[] = [
@@ -10,17 +10,27 @@ const CHOICES: { value: HandChoice; label: string }[] = [
   { value: 'hard', label: 'Hard' },
   { value: 'none', label: 'No solution' },
 ];
+const COUNTDOWNS = [5, 10, 15, 30] as const;
+const BATCH = 5;
+const EPISODE_KEY = '24game.videoEpisode';
 
-const COUNTDOWNS = [15, 30, 45, 60] as const;
+function readEpisode(): number {
+  try {
+    const n = Number(localStorage.getItem(EPISODE_KEY));
+    return Number.isInteger(n) && n > 0 ? n : 1;
+  } catch {
+    return 1;
+  }
+}
 
-/** A short tick each second of the countdown and a buzzer at zero, through `out`. */
-function scheduleSounds(audio: AudioContext, out: AudioNode, countdown: number): void {
+/** Ticks through the countdown (sharper for the last three), then a chime on the reveal. */
+function scheduleSounds(audio: AudioContext, out: AudioNode, countdown: number, solvable: boolean): void {
   const start = audio.currentTime + INTRO_S;
-  const beep = (at: number, freq: number, length: number, volume: number) => {
+  const tone = (at: number, freq: number, length: number, volume: number, type: OscillatorType) => {
     const osc = audio.createOscillator();
     const gain = audio.createGain();
+    osc.type = type;
     osc.frequency.value = freq;
-    osc.type = 'square';
     gain.gain.setValueAtTime(volume, at);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
     osc.connect(gain).connect(out);
@@ -28,10 +38,17 @@ function scheduleSounds(audio: AudioContext, out: AudioNode, countdown: number):
     osc.stop(at + length);
   };
   for (let s = 0; s < countdown; s++) {
-    const last5 = countdown - s <= 5;
-    beep(start + s, last5 ? 1320 : 880, 0.06, last5 ? 0.25 : 0.12);
+    const last = countdown - s <= 3;
+    tone(start + s, last ? 1320 : 880, 0.05, last ? 0.22 : 0.1, 'square');
   }
-  beep(start + countdown, 220, 0.7, 0.35);
+  const end = start + countdown;
+  if (solvable) {
+    tone(end, 660, 0.25, 0.3, 'sine');
+    tone(end + 0.12, 990, 0.5, 0.3, 'sine');
+  } else {
+    tone(end, 330, 0.25, 0.3, 'triangle');
+    tone(end + 0.15, 220, 0.6, 0.3, 'triangle');
+  }
 }
 
 function pickMime(): { mime: string; ext: string } {
@@ -46,83 +63,167 @@ function pickMime(): { mime: string; ext: string } {
   return { mime: '', ext: 'webm' };
 }
 
+const labels = (h: VideoHand) => h.cards.map((c) => rankLabel(c.rank)).join(', ');
+
+function captions(h: VideoHand, countdown: number, episode: number | null) {
+  const tag = episode !== null ? ` #${episode}` : '';
+  return {
+    tiktok: `Make 24 from ${labels(h)}. Answer or no solution? You get ${countdown} seconds ⏱️${tag}\n#math #puzzle #brainteaser #mathchallenge #24game`,
+    instagram: `Make 24 from ${labels(h)} in ${countdown} seconds. Send this to the friend who thinks they're good at math 👀${tag}\n#mathpuzzle #brainteaser #mathchallenge #24game`,
+  };
+}
+
+interface Made {
+  url: string;
+  name: string;
+  hand: VideoHand;
+  episode: number | null;
+  countdown: number;
+}
+
 /**
- * Makes a "can you make 24?" video from a random hand: the cards, a countdown
- * with ticks, then the answer (or "No solution!"), or a prompt to answer in
- * the comments. Not linked from anywhere and kept out of search. Random hands
- * aren't anyone's daily puzzle, so showing the answer spoils nothing.
+ * Makes "make 24 – answer or no solution?" shorts from random hands. Not
+ * linked from anywhere and kept out of search. Random hands aren't anyone's
+ * daily puzzle, so showing the answer spoils nothing.
  */
 export function VideoMaker({ onHome }: { onHome: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [choice, setChoice] = useState<HandChoice>('mix');
   const [hand, setHand] = useState<VideoHand>(() => randomHand('mix'));
   const [reveal, setReveal] = useState(true);
-  const [countdown, setCountdown] = useState<number>(15);
-  const puzzle: VideoPuzzle = { cards: hand.cards, answer: hand.answer, difficulty: hand.difficulty, reveal };
-  const [busy, setBusy] = useState<'preview' | 'recording' | null>(null);
-  const [download, setDownload] = useState<{ url: string; name: string } | null>(null);
+  const [countdown, setCountdown] = useState<number>(10);
+  const [hookPick, setHookPick] = useState<number | 'rotate'>('rotate');
+  const [episode, setEpisode] = useState<number>(readEpisode);
+  const [numbered, setNumbered] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [made, setMade] = useState<Made[]>([]);
+  const [copied, setCopied] = useState<string | null>(null);
   const stopRef = useRef<() => void>(() => {});
 
-  // Still frame (the countdown at its start) whenever nothing is playing.
+  const hookFor = (ep: number) => HOOKS[hookPick === 'rotate' ? (ep - 1) % HOOKS.length : hookPick]!;
+  const puzzleFor = (h: VideoHand, ep: number): VideoPuzzle => ({
+    cards: h.cards,
+    answer: h.answer,
+    difficulty: h.difficulty,
+    reveal,
+    hook: hookFor(ep),
+    episode: numbered ? ep : null,
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(EPISODE_KEY, String(episode));
+    } catch {
+      // Kept for this visit only.
+    }
+  }, [episode]);
+
+  // The first frame (also the thumbnail) whenever nothing is playing.
   useEffect(() => {
     const ctx = canvasRef.current?.getContext('2d');
     if (!ctx || busy) return;
-    void document.fonts?.ready.then(() => drawFrame(ctx, puzzle, countdown, INTRO_S + 0.01));
+    void document.fonts?.ready.then(() => drawFrame(ctx, puzzleFor(hand, episode), countdown, 0.6));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hand, reveal, countdown, busy]);
+  }, [hand, reveal, countdown, hookPick, episode, numbered, busy]);
 
   useEffect(() => () => stopRef.current(), []);
 
-  async function play(record: boolean) {
+  /** Play one video on the canvas; with `record`, resolve with the recorded file. */
+  async function run(h: VideoHand, ep: number, record: boolean): Promise<Blob | null> {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
+    if (!canvas || !ctx) return null;
     await document.fonts?.ready;
-    setDownload(null);
-    setBusy(record ? 'recording' : 'preview');
-
+    const p = puzzleFor(h, ep);
     const audio = new AudioContext();
     const dest = audio.createMediaStreamDestination();
-    // Hear it while previewing; record it into the file when recording.
-    scheduleSounds(audio, record ? dest : audio.destination, countdown);
+    scheduleSounds(audio, record ? dest : audio.destination, countdown, h.answer !== null || !reveal);
 
     let recorder: MediaRecorder | null = null;
     const chunks: Blob[] = [];
-    const { mime, ext } = pickMime();
+    const { mime } = pickMime();
     if (record) {
       const stream = canvas.captureStream(30);
       dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
       recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6_000_000 } : undefined);
       recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-      recorder.onstop = () => {
-        const blob = new Blob(chunks, { type: recorder!.mimeType || mime || 'video/webm' });
-        const ranks = hand.cards.map((c) => rankLabel(c.rank)).join('-');
-        setDownload({ url: URL.createObjectURL(blob), name: `24-${ranks}.${ext}` });
-      };
       recorder.start(250);
     }
 
-    const total = totalSeconds(countdown, reveal);
-    const t0 = performance.now();
-    let frame = 0;
-    const finish = () => {
-      cancelAnimationFrame(frame);
-      if (recorder && recorder.state !== 'inactive') recorder.stop();
-      void audio.close();
-      setBusy(null);
-    };
-    stopRef.current = finish;
-    const tick = () => {
-      const t = (performance.now() - t0) / 1000;
-      drawFrame(ctx, puzzle, countdown, Math.min(t, total));
-      if (t >= total) finish();
-      else frame = requestAnimationFrame(tick);
-    };
-    tick();
+    const total = totalSeconds(countdown);
+    return new Promise((resolve) => {
+      const t0 = performance.now();
+      let frame = 0;
+      let stopped = false;
+      const finish = (cancelled: boolean) => {
+        if (stopped) return;
+        stopped = true;
+        cancelAnimationFrame(frame);
+        void audio.close();
+        if (!recorder || recorder.state === 'inactive') {
+          resolve(null);
+          return;
+        }
+        recorder.onstop = () =>
+          resolve(cancelled ? null : new Blob(chunks, { type: recorder!.mimeType || mime || 'video/webm' }));
+        recorder.stop();
+      };
+      stopRef.current = () => finish(true);
+      const tick = () => {
+        const t = (performance.now() - t0) / 1000;
+        drawFrame(ctx, p, countdown, Math.min(t, total));
+        if (t >= total) finish(false);
+        else frame = requestAnimationFrame(tick);
+      };
+      tick();
+    });
   }
 
-  const handLabel = hand.cards.map((c) => rankLabel(c.rank)).join(', ');
+  async function makeVideos(count: number) {
+    const { ext } = pickMime();
+    let h = hand;
+    let ep = episode;
+    let finished = 0;
+    for (let i = 0; i < count; i++) {
+      if (i > 0) {
+        h = randomHand(choice);
+        setHand(h);
+      }
+      setBusy(count > 1 ? `Recording ${i + 1} of ${count}…` : 'Recording…');
+      const blob = await run(h, ep, true);
+      if (!blob) break;
+      const name = `24-${numbered ? `${ep}-` : ''}${h.cards.map((c) => rankLabel(c.rank)).join('-')}.${ext}`;
+      const item: Made = { url: URL.createObjectURL(blob), name, hand: h, episode: numbered ? ep : null, countdown };
+      setMade((m) => [item, ...m]);
+      finished += 1;
+      if (count > 1) {
+        // Batches save themselves, so they can be left running.
+        const a = document.createElement('a');
+        a.href = item.url;
+        a.download = name;
+        a.click();
+      }
+      if (numbered) {
+        ep += 1;
+        setEpisode(ep);
+      }
+    }
+    setBusy(null);
+    if (finished) setHand(randomHand(choice));
+  }
+
+  async function copy(text: string, key: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(key);
+      setTimeout(() => setCopied(null), 1500);
+    } catch {
+      // The caption can still be typed by hand.
+    }
+  }
+
   const pill = (on: boolean) => `btn h-11 px-4 ${on ? 'bg-ink text-paper' : 'bg-tile text-ink'}`;
+  const locked = busy !== null;
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col gap-5 px-5 pb-10 pt-6">
@@ -130,46 +231,80 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
         <p className="eyebrow">For posting</p>
         <h1 className="font-display text-4xl font-extrabold">Puzzle video</h1>
         <p className="text-sm text-muted">
-          A random hand as a vertical countdown video: answer or no solution? Keep this tab in front while it records.
+          Vertical “make 24: answer or no solution?” shorts. Keep this tab in front while it records.
         </p>
       </header>
 
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="w-24 text-sm font-semibold">Hand</span>
+        <Row label="Hand">
           {CHOICES.map((c) => (
             <button
               key={c.value}
               type="button"
               aria-pressed={choice === c.value}
-              disabled={busy !== null}
+              disabled={locked}
               className={pill(choice === c.value)}
               onClick={() => {
                 setChoice(c.value);
                 setHand(randomHand(c.value));
-                setDownload(null);
               }}
             >
               {c.label}
             </button>
           ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="w-24 text-sm font-semibold">Ending</span>
-          <button type="button" aria-pressed={reveal} disabled={busy !== null} className={pill(reveal)} onClick={() => setReveal(true)}>
+        </Row>
+        <Row label="Ending">
+          <button type="button" aria-pressed={reveal} disabled={locked} className={pill(reveal)} onClick={() => setReveal(true)}>
             Show answer
           </button>
-          <button type="button" aria-pressed={!reveal} disabled={busy !== null} className={pill(!reveal)} onClick={() => setReveal(false)}>
+          <button type="button" aria-pressed={!reveal} disabled={locked} className={pill(!reveal)} onClick={() => setReveal(false)}>
             Ask in comments
           </button>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="w-24 text-sm font-semibold">Countdown</span>
+        </Row>
+        <Row label="Countdown">
           {COUNTDOWNS.map((n) => (
-            <button key={n} type="button" aria-pressed={countdown === n} disabled={busy !== null} className={pill(countdown === n)} onClick={() => setCountdown(n)}>
+            <button key={n} type="button" aria-pressed={countdown === n} disabled={locked} className={pill(countdown === n)} onClick={() => setCountdown(n)}>
               {n}s
             </button>
           ))}
+        </Row>
+        <div className="flex flex-col gap-1">
+          <label htmlFor="hook" className="text-sm font-semibold">
+            Hook (top line)
+          </label>
+          <select
+            id="hook"
+            className="field"
+            disabled={locked}
+            value={hookPick}
+            onChange={(e) => setHookPick(e.target.value === 'rotate' ? 'rotate' : Number(e.target.value))}
+          >
+            <option value="rotate">Rotate through all of them</option>
+            {HOOKS.map((h, i) => (
+              <option key={h} value={i}>
+                {h}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex min-h-[44px] items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={numbered} disabled={locked} onChange={(e) => setNumbered(e.target.checked)} />
+            Number the series
+          </label>
+          {numbered && (
+            <label className="flex items-center gap-2 text-sm">
+              Next video is #
+              <input
+                type="number"
+                min={1}
+                className="field w-24 py-2"
+                disabled={locked}
+                value={episode}
+                onChange={(e) => setEpisode(Math.max(1, Math.floor(Number(e.target.value) || 1)))}
+              />
+            </label>
+          )}
         </div>
       </div>
 
@@ -178,7 +313,7 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
         width={W}
         height={H}
         className="mx-auto h-auto w-full max-w-[22rem] rounded-md border border-line"
-        aria-label={`Video frame: make 24 from ${handLabel}`}
+        aria-label={`Video frame: make 24 from ${labels(hand)}`}
       />
 
       <p className="text-center text-sm">
@@ -186,46 +321,89 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
         <strong>{hand.answer ? `${hand.answer} = 24` : 'No solution'}</strong>
       </p>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <button type="button" className="btn-secondary h-12" disabled={locked} onClick={() => setHand(randomHand(choice))}>
+          New hand
+        </button>
         <button
           type="button"
           className="btn-secondary h-12"
-          disabled={busy !== null}
-          onClick={() => {
-            setHand(randomHand(choice));
-            setDownload(null);
+          disabled={locked}
+          onClick={async () => {
+            setBusy('Playing…');
+            await run(hand, episode, false);
+            setBusy(null);
           }}
         >
-          New hand
+          Preview
         </button>
-        <button type="button" className="btn-secondary h-12" disabled={busy !== null} onClick={() => void play(false)}>
-          {busy === 'preview' ? 'Playing…' : 'Preview'}
+        <button type="button" className="btn-primary h-12" disabled={locked} onClick={() => void makeVideos(1)}>
+          Make video
         </button>
-        <button type="button" className="btn-primary h-12" disabled={busy !== null} onClick={() => void play(true)}>
-          {busy === 'recording' ? `Recording… ${Math.round(totalSeconds(countdown, reveal))}s` : 'Make video'}
+        <button type="button" className="btn-primary h-12" disabled={locked} onClick={() => void makeVideos(BATCH)}>
+          Make {BATCH}
         </button>
       </div>
       {busy && (
-        <button type="button" className="btn-secondary h-11" onClick={() => stopRef.current()}>
-          Stop
-        </button>
+        <div className="flex items-center justify-between gap-3" role="status">
+          <span className="text-sm font-semibold">
+            {busy} ({Math.round(totalSeconds(countdown))}s each)
+          </span>
+          <button type="button" className="btn-secondary h-11 px-4" onClick={() => stopRef.current()}>
+            Stop
+          </button>
+        </div>
       )}
 
-      {download && (
-        <div className="panel flex flex-col gap-2" role="status">
-          <p className="font-semibold">Your video is ready.</p>
-          <a className="btn-primary h-12" href={download.url} download={download.name}>
-            Download {download.name}
-          </a>
+      {made.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h2 className="font-display text-xl font-extrabold">Made this visit</h2>
+          {made.map((m) => {
+            const c = captions(m.hand, m.countdown, m.episode);
+            return (
+              <div key={m.url} className="panel flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm">
+                    <strong>
+                      {m.episode !== null ? `#${m.episode} · ` : ''}
+                      {labels(m.hand)}
+                    </strong>
+                    <span className="text-muted"> · {m.hand.answer ? `${m.hand.answer} = 24` : 'no solution'}</span>
+                  </span>
+                  <a className="btn-primary h-11 px-4" href={m.url} download={m.name}>
+                    Download
+                  </a>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn-secondary h-11 px-4" onClick={() => void copy(c.tiktok, `${m.url}t`)}>
+                    {copied === `${m.url}t` ? 'Copied' : 'Copy TikTok / Shorts caption'}
+                  </button>
+                  <button type="button" className="btn-secondary h-11 px-4" onClick={() => void copy(c.instagram, `${m.url}i`)}>
+                    {copied === `${m.url}i` ? 'Copied' : 'Copy Instagram caption'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
           <p className="text-xs text-muted">
-            Caption idea: “Make 24 from {handLabel}. Answer or no solution? You have {countdown} seconds ⏱️”
+            Post the same file everywhere. Pin a comment like “No spoilers – answer at the end 👀”, and reply to anyone
+            who finds another way.
           </p>
-        </div>
+        </section>
       )}
 
       <button type="button" className="btn-secondary h-12" onClick={onHome}>
         Back to the game
       </button>
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="w-24 text-sm font-semibold">{label}</span>
+      {children}
     </div>
   );
 }
