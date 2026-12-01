@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { rankLabel } from '@24game/shared';
 import { H, HOOKS, INTRO_S, OUTRO_S, W, drawFrame, totalSeconds, type VideoPuzzle } from '../videoFrames.js';
-import { scheduleMusic } from '../videoMusic.js';
+import { MUSIC_STYLES, scheduleMusic, type MusicStyle } from '../videoMusic.js';
+
+const MUSIC_KEY = '24game.videoMusic';
+
+function readMusic(): MusicStyle {
+  try {
+    const v = localStorage.getItem(MUSIC_KEY);
+    return MUSIC_STYLES.some((m) => m.value === v) ? (v as MusicStyle) : 'quiz';
+  } catch {
+    return 'quiz';
+  }
+}
 import { randomHand, type HandChoice, type VideoHand } from '../videoHands.js';
 
 const CHOICES: { value: HandChoice; label: string }[] = [
@@ -68,6 +79,7 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
   const [hookPick, setHookPick] = useState<number | 'rotate'>('rotate');
   const [episode, setEpisode] = useState<number>(readEpisode);
   const [numbered, setNumbered] = useState(true);
+  const [music, setMusic] = useState<MusicStyle>(readMusic);
   const [busy, setBusy] = useState<string | null>(null);
   const [made, setMade] = useState<Made[]>([]);
   const [copied, setCopied] = useState<string | null>(null);
@@ -98,6 +110,14 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
     void document.fonts?.ready.then(() => drawFrame(ctx, puzzleFor(hand, episode), countdown, 0.6));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hand, reveal, countdown, hookPick, episode, numbered, busy]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(MUSIC_KEY, music);
+    } catch {
+      // Kept for this visit only.
+    }
+  }, [music]);
 
   useEffect(() => () => stopRef.current(), []);
 
@@ -148,6 +168,7 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
       countdown,
       outro: OUTRO_S,
       ending: !reveal ? 'ask' : h.answer === null ? 'none' : 'solved',
+      style: music,
     });
 
     const total = totalSeconds(countdown);
@@ -267,6 +288,13 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
           {COUNTDOWNS.map((n) => (
             <button key={n} type="button" aria-pressed={countdown === n} disabled={locked} className={pill(countdown === n)} onClick={() => setCountdown(n)}>
               {n}s
+            </button>
+          ))}
+        </Row>
+        <Row label="Music">
+          {MUSIC_STYLES.map((m) => (
+            <button key={m.value} type="button" aria-pressed={music === m.value} disabled={locked} className={pill(music === m.value)} onClick={() => setMusic(m.value)}>
+              {m.label}
             </button>
           ))}
         </Row>
