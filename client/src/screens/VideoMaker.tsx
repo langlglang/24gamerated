@@ -137,18 +137,28 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
     const p = puzzleFor(h, ep);
     const audio = new AudioContext();
     const dest = audio.createMediaStreamDestination();
-    scheduleSounds(audio, record ? dest : audio.destination, countdown, h.answer !== null || !reveal);
 
     let recorder: MediaRecorder | null = null;
+    let videoTrack: CanvasCaptureMediaStreamTrack | null = null;
     const chunks: Blob[] = [];
     const { mime } = pickMime();
+    // The first frame is the thumbnail and the hook, so it must never be blank:
+    // draw it before recording starts, and hold it for a moment so the encoder's
+    // first frame is the real one rather than an empty canvas.
+    drawFrame(ctx, p, countdown, 0);
     if (record) {
-      const stream = canvas.captureStream(30);
+      const stream = canvas.captureStream(0);
+      videoTrack = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
       dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
       recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6_000_000 } : undefined);
       recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       recorder.start(250);
+      for (let i = 0; i < 6; i++) {
+        videoTrack.requestFrame();
+        await new Promise((r) => setTimeout(r, 33));
+      }
     }
+    scheduleSounds(audio, record ? dest : audio.destination, countdown, h.answer !== null || !reveal);
 
     const total = totalSeconds(countdown);
     return new Promise((resolve) => {
@@ -172,6 +182,8 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
       const tick = () => {
         const t = (performance.now() - t0) / 1000;
         drawFrame(ctx, p, countdown, Math.min(t, total));
+        // One frame per draw, so the file runs at the same pace as the clock.
+        videoTrack?.requestFrame();
         if (t >= total) finish(false);
         else frame = requestAnimationFrame(tick);
       };
