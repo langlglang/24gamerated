@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DailyPuzzleView } from '@24game/shared';
+import { rankLabel } from '@24game/shared';
 import { H, INTRO_S, W, drawFrame, totalSeconds, type VideoPuzzle } from '../videoFrames.js';
+import { randomHand, type HandChoice, type VideoHand } from '../videoHands.js';
+
+const CHOICES: { value: HandChoice; label: string }[] = [
+  { value: 'mix', label: 'Mix' },
+  { value: 'easy', label: 'Easy' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'hard', label: 'Hard' },
+  { value: 'none', label: 'No solution' },
+];
 
 const COUNTDOWNS = [15, 30, 45, 60] as const;
 
@@ -38,40 +47,36 @@ function pickMime(): { mime: string; ext: string } {
 }
 
 /**
- * Makes the daily-challenge video: today's cards, a countdown with ticks, and
- * "drop your answer in the comments". Not linked from anywhere and kept out of
- * search. The puzzle is fetched without signing in, so making a video never
- * starts the owner's own daily clock.
+ * Makes a "can you make 24?" video from a random hand: the cards, a countdown
+ * with ticks, then the answer (or "No solution!"), or a prompt to answer in
+ * the comments. Not linked from anywhere and kept out of search. Random hands
+ * aren't anyone's daily puzzle, so showing the answer spoils nothing.
  */
 export function VideoMaker({ onHome }: { onHome: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [puzzle, setPuzzle] = useState<VideoPuzzle | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [countdown, setCountdown] = useState<number>(30);
+  const [choice, setChoice] = useState<HandChoice>('mix');
+  const [hand, setHand] = useState<VideoHand>(() => randomHand('mix'));
+  const [reveal, setReveal] = useState(true);
+  const [countdown, setCountdown] = useState<number>(15);
+  const puzzle: VideoPuzzle = { cards: hand.cards, answer: hand.answer, difficulty: hand.difficulty, reveal };
   const [busy, setBusy] = useState<'preview' | 'recording' | null>(null);
   const [download, setDownload] = useState<{ url: string; name: string } | null>(null);
   const stopRef = useRef<() => void>(() => {});
 
-  useEffect(() => {
-    fetch('/api/daily/puzzle', { credentials: 'omit' })
-      .then((r) => (r.ok ? (r.json() as Promise<DailyPuzzleView>) : Promise.reject(new Error())))
-      .then((p) => setPuzzle({ number: p.number, target: p.target, cards: p.cards }))
-      .catch(() => setError('Couldn’t load today’s puzzle. Refresh to try again.'));
-  }, []);
-
   // Still frame (the countdown at its start) whenever nothing is playing.
   useEffect(() => {
     const ctx = canvasRef.current?.getContext('2d');
-    if (!ctx || !puzzle || busy) return;
+    if (!ctx || busy) return;
     void document.fonts?.ready.then(() => drawFrame(ctx, puzzle, countdown, INTRO_S + 0.01));
-  }, [puzzle, countdown, busy]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hand, reveal, countdown, busy]);
 
   useEffect(() => () => stopRef.current(), []);
 
   async function play(record: boolean) {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx || !puzzle) return;
+    if (!canvas || !ctx) return;
     await document.fonts?.ready;
     setDownload(null);
     setBusy(record ? 'recording' : 'preview');
@@ -91,12 +96,13 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
       recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       recorder.onstop = () => {
         const blob = new Blob(chunks, { type: recorder!.mimeType || mime || 'video/webm' });
-        setDownload({ url: URL.createObjectURL(blob), name: `24-daily-${puzzle.number}.${ext}` });
+        const ranks = hand.cards.map((c) => rankLabel(c.rank)).join('-');
+        setDownload({ url: URL.createObjectURL(blob), name: `24-${ranks}.${ext}` });
       };
       recorder.start(250);
     }
 
-    const total = totalSeconds(countdown);
+    const total = totalSeconds(countdown, reveal);
     const t0 = performance.now();
     let frame = 0;
     const finish = () => {
@@ -115,37 +121,56 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
     tick();
   }
 
+  const handLabel = hand.cards.map((c) => rankLabel(c.rank)).join(', ');
+  const pill = (on: boolean) => `btn h-11 px-4 ${on ? 'bg-ink text-paper' : 'bg-tile text-ink'}`;
+
   return (
     <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col gap-5 px-5 pb-10 pt-6">
       <header className="flex flex-col gap-1 border-b border-ink pb-4">
         <p className="eyebrow">For posting</p>
-        <h1 className="font-display text-4xl font-extrabold">Daily video</h1>
+        <h1 className="font-display text-4xl font-extrabold">Puzzle video</h1>
         <p className="text-sm text-muted">
-          Today’s puzzle as a vertical countdown video. The answer is never shown. Keep this tab in front while it
-          records.
+          A random hand as a vertical countdown video: answer or no solution? Keep this tab in front while it records.
         </p>
       </header>
 
-      {error && (
-        <p role="alert" className="text-bad">
-          {error}
-        </p>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-semibold">Countdown</span>
-        {COUNTDOWNS.map((n) => (
-          <button
-            key={n}
-            type="button"
-            aria-pressed={countdown === n}
-            disabled={busy !== null}
-            className={`btn h-11 px-4 ${countdown === n ? 'bg-ink text-paper' : 'bg-tile text-ink'}`}
-            onClick={() => setCountdown(n)}
-          >
-            {n}s
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-24 text-sm font-semibold">Hand</span>
+          {CHOICES.map((c) => (
+            <button
+              key={c.value}
+              type="button"
+              aria-pressed={choice === c.value}
+              disabled={busy !== null}
+              className={pill(choice === c.value)}
+              onClick={() => {
+                setChoice(c.value);
+                setHand(randomHand(c.value));
+                setDownload(null);
+              }}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-24 text-sm font-semibold">Ending</span>
+          <button type="button" aria-pressed={reveal} disabled={busy !== null} className={pill(reveal)} onClick={() => setReveal(true)}>
+            Show answer
           </button>
-        ))}
+          <button type="button" aria-pressed={!reveal} disabled={busy !== null} className={pill(!reveal)} onClick={() => setReveal(false)}>
+            Ask in comments
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-24 text-sm font-semibold">Countdown</span>
+          {COUNTDOWNS.map((n) => (
+            <button key={n} type="button" aria-pressed={countdown === n} disabled={busy !== null} className={pill(countdown === n)} onClick={() => setCountdown(n)}>
+              {n}s
+            </button>
+          ))}
+        </div>
       </div>
 
       <canvas
@@ -153,25 +178,31 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
         width={W}
         height={H}
         className="mx-auto h-auto w-full max-w-[22rem] rounded-md border border-line"
-        aria-label={puzzle ? `Video frame: Daily #${puzzle.number}, make ${puzzle.target}` : 'Loading'}
+        aria-label={`Video frame: make 24 from ${handLabel}`}
       />
 
-      <div className="grid grid-cols-2 gap-3">
+      <p className="text-center text-sm">
+        <span className="text-muted">This hand ({hand.difficulty === 'none' ? 'no solution' : hand.difficulty}): </span>
+        <strong>{hand.answer ? `${hand.answer} = 24` : 'No solution'}</strong>
+      </p>
+
+      <div className="grid grid-cols-3 gap-3">
         <button
           type="button"
           className="btn-secondary h-12"
-          disabled={!puzzle || busy !== null}
-          onClick={() => void play(false)}
+          disabled={busy !== null}
+          onClick={() => {
+            setHand(randomHand(choice));
+            setDownload(null);
+          }}
         >
+          New hand
+        </button>
+        <button type="button" className="btn-secondary h-12" disabled={busy !== null} onClick={() => void play(false)}>
           {busy === 'preview' ? 'Playing…' : 'Preview'}
         </button>
-        <button
-          type="button"
-          className="btn-primary h-12"
-          disabled={!puzzle || busy !== null}
-          onClick={() => void play(true)}
-        >
-          {busy === 'recording' ? `Recording… (${Math.round(totalSeconds(countdown))}s)` : 'Make video'}
+        <button type="button" className="btn-primary h-12" disabled={busy !== null} onClick={() => void play(true)}>
+          {busy === 'recording' ? `Recording… ${Math.round(totalSeconds(countdown, reveal))}s` : 'Make video'}
         </button>
       </div>
       {busy && (
@@ -187,7 +218,7 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
             Download {download.name}
           </a>
           <p className="text-xs text-muted">
-            Caption idea: “Daily #{puzzle?.number}: make {puzzle?.target} in {countdown} seconds. Answer in the comments 👇”
+            Caption idea: “Make 24 from {handLabel}. Answer or no solution? You have {countdown} seconds ⏱️”
           </p>
         </div>
       )}

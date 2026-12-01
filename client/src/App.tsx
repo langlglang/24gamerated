@@ -87,7 +87,7 @@ const TITLES: Record<Screen, string> = {
   terms: 'Terms of use – 24game.online',
   howto: 'How to play 24: rules, examples and tips',
   solver: '24 game solver – every solution for any four numbers',
-  video: 'Daily video – 24',
+  video: 'Puzzle video – 24',
   notFound: 'Page not found – 24',
   roomNotFound: 'Room not found – 24',
 };
