@@ -14,6 +14,7 @@ function readMusic(): MusicStyle {
   }
 }
 import { randomHand, type HandChoice, type VideoHand } from '../videoHands.js';
+import { canRenderOffline, renderVideo } from '../videoEncode.js';
 
 const CHOICES: { value: HandChoice; label: string }[] = [
   { value: 'mix', label: 'Mix' },
@@ -202,8 +203,38 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
     });
   }
 
+  /**
+   * One finished video file. Built frame by frame where the browser supports
+   * it (exact timing, unaffected by the tab losing focus, faster than real
+   * time); otherwise recorded live, which needs the tab kept in front.
+   */
+  async function produce(h: VideoHand, ep: number, label: string): Promise<{ blob: Blob; ext: string } | null> {
+    if (canRenderOffline()) {
+      let cancelled = false;
+      stopRef.current = () => {
+        cancelled = true;
+      };
+      const p = puzzleFor(h, ep);
+      const blob = await renderVideo({
+        puzzle: p,
+        countdown,
+        music,
+        ending: !reveal ? 'ask' : h.answer === null ? 'none' : 'solved',
+        intro: INTRO_S,
+        outro: OUTRO_S,
+        isCancelled: () => cancelled,
+        onProgress: (f) => setBusy(`${label} ${Math.round(f * 100)}%`),
+      });
+      // Show the finished hand's first frame again.
+      const ctx = canvasRef.current?.getContext('2d');
+      if (ctx) drawFrame(ctx, p, countdown, 0.6);
+      return blob ? { blob, ext: 'mp4' } : null;
+    }
+    const blob = await run(h, ep, true);
+    return blob ? { blob, ext: pickMime().ext } : null;
+  }
+
   async function makeVideos(count: number) {
-    const { ext } = pickMime();
     let h = hand;
     let ep = episode;
     let finished = 0;
@@ -212,9 +243,19 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
         h = randomHand(choice);
         setHand(h);
       }
-      setBusy(count > 1 ? `Recording ${i + 1} of ${count}…` : 'Recording…');
-      const blob = await run(h, ep, true);
-      if (!blob) break;
+      const label = count > 1 ? `Making ${i + 1} of ${count}…` : 'Making video…';
+      setBusy(label);
+      let made: { blob: Blob; ext: string } | null;
+      try {
+        made = await produce(h, ep, label);
+      } catch (err) {
+        console.error('[video] render failed:', err);
+        setBusy(null);
+        alert(`Couldn’t make the video: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
+      if (!made) break;
+      const { blob, ext } = made;
       const name = `24-${numbered ? `${ep}-` : ''}${h.cards.map((c) => rankLabel(c.rank)).join('-')}.${ext}`;
       const item: Made = { url: URL.createObjectURL(blob), name, hand: h, episode: numbered ? ep : null, countdown };
       setMade((m) => [item, ...m]);
@@ -254,7 +295,7 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
         <p className="eyebrow">For posting</p>
         <h1 className="font-display text-4xl font-extrabold">Puzzle video</h1>
         <p className="text-sm text-muted">
-          Vertical “make 24: answer or no solution?” shorts. Keep this tab in front while it records.
+          Vertical “make 24: answer or no solution?” shorts. {canRenderOffline() ? 'Videos are built frame by frame, so you can switch tabs while they’re made.' : 'Keep this tab in front while it records.'}
         </p>
       </header>
 
@@ -377,7 +418,7 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
       {busy && (
         <div className="flex items-center justify-between gap-3" role="status">
           <span className="text-sm font-semibold">
-            {busy} ({Math.round(totalSeconds(countdown))}s each)
+            {busy}{canRenderOffline() ? '' : ` (${Math.round(totalSeconds(countdown))}s each)`}
           </span>
           <button type="button" className="btn-secondary h-11 px-4" onClick={() => stopRef.current()}>
             Stop

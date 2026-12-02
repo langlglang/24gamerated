@@ -37,7 +37,7 @@ interface Opts {
   style?: MusicStyle;
 }
 
-export function scheduleMusic(audio: AudioContext, out: AudioNode, opts: Opts): void {
+export function scheduleMusic(audio: BaseAudioContext, out: AudioNode, opts: Opts): void {
   const kit = makeKit(audio, out);
   const style = opts.style ?? 'quiz';
   const t = {
@@ -70,7 +70,7 @@ interface Times {
 
 type Kit = ReturnType<typeof makeKit>;
 
-function makeKit(audio: AudioContext, out: AudioNode) {
+function makeKit(audio: BaseAudioContext, out: AudioNode) {
   const master = audio.createGain();
   master.gain.value = 0.5;
   const comp = audio.createDynamicsCompressor();
