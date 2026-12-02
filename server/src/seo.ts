@@ -71,6 +71,7 @@ ${nav}</main>`,
   '/terms': { title: 'Terms of use – 24game.online', description: 'The terms for playing 24 on 24game.online.', sitemap: 0.2 },
   '/signin': { title: 'Sign in – 24', description: 'Sign in to play ranked 24.', noindex: true },
   '/ranked': { title: 'Ranked – 24', description: 'Ranked 1v1 matches of 24.', noindex: true },
+  '/video': { title: 'Puzzle video – 24', description: 'Make a countdown puzzle video.', noindex: true },
 };
 
 const ROOM: Page = {
