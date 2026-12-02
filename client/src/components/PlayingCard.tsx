@@ -13,6 +13,8 @@ interface Props {
 
 const RANK_NAMES: Record<string, string> = { A: 'Ace', J: 'Jack', Q: 'Queen', K: 'King' };
 const SUIT_NAMES: Record<Suit, string> = { S: 'spades', H: 'hearts', D: 'diamonds', C: 'clubs' };
+/** What the ace and picture cards are worth, shown small on the card. */
+const FACE_VALUES: Record<string, number> = { A: 1, J: 11, Q: 12, K: 13 };
 
 export function PlayingCard({
   label,
@@ -31,6 +33,7 @@ export function PlayingCard({
   const dim = disabled ? 'cursor-default' : 'cursor-pointer hover:-translate-y-0.5';
 
   const red = suit ? SUIT_IS_RED[suit] : false;
+  const faceValue = suit && !derived ? FACE_VALUES[label] : undefined;
 
   // Long fractions like 105/8 need to shrink to stay on the card.
   const size = label.length >= 5 ? 'text-3xl' : label.length >= 3 ? 'text-4xl' : 'text-6xl';
@@ -41,8 +44,12 @@ export function PlayingCard({
       onClick={onClick}
       disabled={disabled}
       aria-pressed={selected}
-      aria-label={suit && !derived ? `${RANK_NAMES[label] ?? label} of ${SUIT_NAMES[suit]}` : label}
-      className={[base, skin, dim, shake ? 'animate-shake' : '', derived ? 'animate-pop' : '']
+      aria-label={
+        suit && !derived
+          ? `${RANK_NAMES[label] ?? label}${faceValue ? ` (${faceValue})` : ''} of ${SUIT_NAMES[suit]}`
+          : label
+      }
+      className={[base, skin, dim, faceValue ? 'pb-4 short:pb-6' : '', shake ? 'animate-shake' : '', derived ? 'animate-pop' : '']
         .filter(Boolean)
         .join(' ')}
     >
@@ -50,6 +57,14 @@ export function PlayingCard({
       {suit && !derived && (
         <span aria-hidden="true" className={`text-2xl leading-none ${red ? 'text-bad' : 'text-ink'}`}>
           {SUIT_SYMBOL[suit]}
+        </span>
+      )}
+      {faceValue !== undefined && (
+        <span
+          aria-hidden="true"
+          className="absolute bottom-1.5 left-0 right-0 text-base font-extrabold leading-none text-ink/70 short:bottom-1 short:text-sm"
+        >
+          ({faceValue})
         </span>
       )}
       {derived && (

@@ -101,6 +101,14 @@ have the same K-factor and neither is held up by the floor: a provisional player
 established one (K=24) gains more than the other loses, and a player at 100 loses nothing more.
 Rounding away from zero on both sides can also add a point.
 
+**Margin of victory.** The size of the win scales the change, the way sports Elo systems do. The
+multiplier is `ln(margin + 1) / ln(4)`, so a 3-point win counts as normal (×1), winning by 1 counts
+half (×0.5), by 7 about ×1.5, and 13–0 about ×1.9; it is capped to ×0.5–×2. It is damped by
+`2.2 / ((winner − loser rating) × 0.001 + 2.2)`, so a heavy favourite running up the score gains a
+little less and an underdog winning big gains a little more. Both players get the same multiplier.
+Forfeits and draws use ×1. For two established players at equal ratings: +6 for a 1-point win, +12
+for 3 points, +18 for 7, +23 for 13–0.
+
 ### Rated matches use one fixed ruleset
 
 Rated play is always **fractions OFF, negatives OFF**. Ratings earned under easier and harder

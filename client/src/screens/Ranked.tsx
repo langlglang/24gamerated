@@ -125,6 +125,7 @@ export function Ranked({ game, auth, onBack }: Props) {
             Your rating moves faster for the first {PROVISIONAL_GAMES} games while it settles.
           </p>
         )}
+        <p className="mt-2 text-xs text-muted">Win by more, gain more: the margin scales how far your rating moves.</p>
       </div>
 
       {game.challenges.length > 0 && (

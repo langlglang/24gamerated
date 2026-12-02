@@ -1,6 +1,7 @@
 import {
   describeRules,
   formatDelta,
+  marginMultiplier,
   type CombineStep,
   type PublicGameState,
   type RatedResultView,
@@ -28,6 +29,16 @@ interface Props {
   onLeave: () => void;
   /** Bumped when the browser Back button is pressed mid-match: asks to leave. */
   leaveRequest?: number;
+}
+
+/** "Won by 7 · rating change ×1.5": why this result moved ratings as much as it did. */
+function marginNote(state: PublicGameState, r: RatedResultView): string {
+  if (r.result === 'draw') return '';
+  const scores = state.players.map((p) => state.scores[p.id] ?? 0);
+  const margin = Math.abs((scores[0] ?? 0) - (scores[1] ?? 0));
+  const [winner, loser] = r.result === 'win' ? [r.you.before, r.opponent.before] : [r.opponent.before, r.you.before];
+  const m = marginMultiplier(margin, winner, loser);
+  return `${r.result === 'win' ? 'Won' : 'Lost'} by ${margin} · rating change ×${m.toFixed(1)}`;
 }
 
 export function Game({
@@ -112,6 +123,9 @@ export function Game({
                 {formatDelta(ratedResult.you.delta)}
               </span>
             </p>
+            {!ratedResult.forfeit && (
+              <p className="text-xs text-muted">{marginNote(state, ratedResult)}</p>
+            )}
             <p className="text-xs text-muted">
               {ratedResult.opponent.username}: {ratedResult.opponent.before} →{' '}
               {ratedResult.opponent.after} ({formatDelta(ratedResult.opponent.delta)})
