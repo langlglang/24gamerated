@@ -28,15 +28,23 @@ const MUTED = '#5c5a55';
 const MARK = '#f2c94c';
 const RED = '#b3261e';
 
-/** Hooks, with " | " marking where the two lines break. */
+/**
+ * Hooks, with " | " marking where the two lines break and {s} standing for
+ * the countdown's seconds. Strongest dares first: a direct challenge with a
+ * stake ("in 5 seconds", "most people") stops the scroll better than a
+ * question.
+ */
 export const HOOKS = [
-  'Most people | say impossible.',
-  'Is this even | possible?',
-  'Can you beat | the clock?',
+  'Bet you can’t | do this in {s}s.',
   'Only 1 in 10 | get this.',
-  'Your brain vs. | the timer.',
-  'Bet you | can’t do this.',
+  'Most people | say impossible.',
+  'Solve this in | {s} seconds.',
+  'Most people | get this wrong.',
+  'Is this even | possible?',
 ] as const;
+
+/** A hook with its countdown filled in. */
+export const hookText = (hook: string, countdown: number) => hook.replace('{s}', String(countdown));
 
 export interface VideoPuzzle {
   cards: readonly Card[];
@@ -162,9 +170,10 @@ function serifWidth(ctx: CanvasRenderingContext2D, text: string, size: number): 
 }
 
 /** A card centred at (cx, cy), drawn at `scale`; `mini` drops detail too small to read. */
-function drawCard(ctx: CanvasRenderingContext2D, card: Card, cx: number, cy: number, scale: number, mini: number) {
+function drawCard(ctx: CanvasRenderingContext2D, card: Card, cx: number, cy: number, scale: number, mini: number, tilt = 0) {
   ctx.save();
   ctx.translate(cx, cy);
+  ctx.rotate(tilt);
   ctx.scale(scale, scale);
   ctx.globalAlpha = 0.12;
   roundRect(ctx, -CARD_W / 2 + 6, -CARD_H / 2 + 14, CARD_W, CARD_H, 30);
@@ -403,12 +412,24 @@ export function drawFrame(ctx: CanvasRenderingContext2D, p: VideoPuzzle, countdo
   const m = revealing ? easeOut((t - end) / 0.35) : 0;
   const miniW = CARD_W * MINI;
   const rowW = 4 * miniW + 3 * MINI_GAP;
+  // Motion while the clock runs, so the screen is never still: the cards pop
+  // on every second's tick (in turn, like a ripple), and in the last three
+  // seconds they also shake. The very first frame (the thumbnail) is still.
+  const counting = t >= INTRO_S && !revealing;
+  const urgentNow = counting && end - t <= 3;
   p.cards.forEach((card, i) => {
     const gx = CX - GRID_W / 2 + CARD_W / 2 + (i % 2) * (CARD_W + GAP);
     const gy = CARDS_TOP + CARD_H / 2 + Math.floor(i / 2) * (CARD_H + GAP);
     const rx = CX - rowW / 2 + miniW / 2 + i * (miniW + MINI_GAP);
     const ry = MINI_Y + (CARD_H * MINI) / 2;
-    drawCard(ctx, card, gx + (rx - gx) * m, gy + (ry - gy) * m, 1 + (MINI - 1) * m, m);
+    let pop = 0;
+    let tilt = 0;
+    if (counting) {
+      const since = (t - INTRO_S - i * 0.06 + 1) % 1; // seconds since this card's tick
+      pop = Math.exp(-since * 9) * (urgentNow ? 0.07 : 0.045);
+      if (urgentNow) tilt = Math.sin((t + i * 0.13) * 38) * 0.035 * Math.exp(-since * 4);
+    }
+    drawCard(ctx, card, gx + (rx - gx) * m, gy + (ry - gy) * m, (1 + pop) * (1 + (MINI - 1) * m), m, tilt);
   });
 
   if (revealing) {
