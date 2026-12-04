@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { rankLabel } from '@24game/shared';
-import { H, HOOKS, INTRO_S, OUTRO_S, W, drawFrame, totalSeconds, type VideoPuzzle } from '../videoFrames.js';
+import { H, HOOKS, INTRO_S, OUTRO_S, W, drawFrame, hookText, totalSeconds, type VideoPuzzle } from '../videoFrames.js';
 import { MUSIC_STYLES, scheduleMusic, type MusicStyle } from '../videoMusic.js';
 
 const MUSIC_KEY = '24game.videoMusic';
@@ -54,7 +54,7 @@ function captions(h: VideoHand, countdown: number, episode: number | null) {
   const tag = episode !== null ? ` #${episode}` : '';
   return {
     tiktok: `Make 24 from ${labels(h)}. Answer or no solution? You get ${countdown} seconds ⏱️${tag}\n#math #puzzle #brainteaser #mathchallenge #24game`,
-    instagram: `Make 24 from ${labels(h)} in ${countdown} seconds. Send this to the friend who thinks they're good at math 👀${tag}\n#mathpuzzle #brainteaser #mathchallenge #24game`,
+    instagram: `Make 24 from ${labels(h)} ⏳ ${countdown} seconds 🧠\nPossible or impossible? Comment before the reveal 👇\nSend this to the friend who thinks they're good at math 👀\n24 Game${tag} · play free at 24game.online (link in bio)\n#24game #mathpuzzle #brainteaser #mathchallenge #mentalmath`,
   };
 }
 
@@ -76,7 +76,7 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
   const [choice, setChoice] = useState<HandChoice>('mix');
   const [hand, setHand] = useState<VideoHand>(() => randomHand('mix'));
   const [reveal, setReveal] = useState(true);
-  const [countdown, setCountdown] = useState<number>(10);
+  const [countdown, setCountdown] = useState<number>(5);
   const [hookPick, setHookPick] = useState<number | 'rotate'>('rotate');
   const [episode, setEpisode] = useState<number>(readEpisode);
   const [numbered, setNumbered] = useState(true);
@@ -92,7 +92,7 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
     answer: h.answer,
     difficulty: h.difficulty,
     reveal,
-    hook: hookFor(ep),
+    hook: hookText(hookFor(ep), countdown),
     episode: numbered ? ep : null,
   });
 
@@ -353,7 +353,7 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
             <option value="rotate">Rotate through all of them</option>
             {HOOKS.map((h, i) => (
               <option key={h} value={i}>
-                {h.replace(' | ', ' ')}
+                {hookText(h, countdown).replace(' | ', ' ')}
               </option>
             ))}
           </select>
@@ -457,8 +457,8 @@ export function VideoMaker({ onHome }: { onHome: () => void }) {
             );
           })}
           <p className="text-xs text-muted">
-            Post the same file everywhere. Pin a comment like “No spoilers – answer at the end 👀”, and reply to anyone
-            who finds another way.
+            Post the same file everywhere. Pin a comment like “How fast did you get it? ⏱️”, and reply to anyone who
+            finds another way.
           </p>
         </section>
       )}
