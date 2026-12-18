@@ -5,6 +5,7 @@ import {
   HAND_RESULT_DISPLAY_MS,
   LOBBY_RECONNECT_GRACE_MS,
   RECONNECT_GRACE_MS,
+  ROOM_IDLE_TIMEOUT_MS,
   solveCards,
   type RuleSet,
 } from '@24game/shared';
@@ -259,6 +260,34 @@ describe('host and seats after a match', () => {
   });
 });
 
+describe('idle sweep', () => {
+  it('does not treat a match as idle just because hands go unsolved', () => {
+    const room = startedRoom(['a', 'b']);
+    // Five hands in a row that nobody attempts: well past the idle timeout.
+    for (let h = 0; h < 5; h++) {
+      vi.advanceTimersByTime(HAND_IDLE_TIMEOUT_MS);
+      vi.advanceTimersByTime(HAND_RESULT_DISPLAY_MS);
+    }
+    expect(room.publicState().handNumber).toBe(6);
+    expect(room.isIdle(Date.now(), ROOM_IDLE_TIMEOUT_MS)).toBe(false);
+  });
+
+  it('still sweeps a sudden death nobody is playing', () => {
+    const room = startedRoom(['a', 'b']);
+    // 13 hands of nothing: 0-0, so sudden death deals hand after hand.
+    for (let h = 0; h < 13; h++) {
+      vi.advanceTimersByTime(HAND_IDLE_TIMEOUT_MS);
+      vi.advanceTimersByTime(HAND_RESULT_DISPLAY_MS);
+    }
+    expect(room.isTiebreak).toBe(true);
+    for (let h = 0; h < 5; h++) {
+      vi.advanceTimersByTime(HAND_IDLE_TIMEOUT_MS);
+      vi.advanceTimersByTime(HAND_RESULT_DISPLAY_MS);
+    }
+    expect(room.isIdle(Date.now(), ROOM_IDLE_TIMEOUT_MS)).toBe(true);
+  });
+});
+
 describe('sudden death numbering', () => {
   it('numbers sudden-death hands 14, 15, ... in results and state', () => {
     const room = startedRoom(['a', 'b']);
@@ -283,12 +312,13 @@ describe('sudden death numbering', () => {
 });
 
 describe('activity and ghost seats', () => {
-  it('does not count timer-driven changes as activity', () => {
+  it('does not count timer-driven changes within a hand as activity', () => {
     const room = startedRoom(['a', 'b']);
     const last = room.lastActivity;
-    vi.advanceTimersByTime(HAND_IDLE_TIMEOUT_MS * 6 + HAND_RESULT_DISPLAY_MS * 6);
+    // The hand times out and its result shows; no new hand dealt yet.
+    vi.advanceTimersByTime(HAND_IDLE_TIMEOUT_MS + HAND_RESULT_DISPLAY_MS - 1);
+    expect(room.phase).toBe('hand-result');
     expect(room.lastActivity).toBe(last);
-    expect(room.isIdle(Date.now(), 10 * 60_000)).toBe(true);
   });
 
   it('treats seats on sockets the server no longer has as disconnected', () => {
