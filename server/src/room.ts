@@ -7,6 +7,7 @@ import {
   HAND_IDLE_TIMEOUT_MS,
   HAND_RESULT_DISPLAY_MS,
   MODE_SEATS,
+  LOBBY_RECONNECT_GRACE_MS,
   RECONNECT_GRACE_MS,
   applyPoints,
   buildDeck,
@@ -318,6 +319,8 @@ export class Room {
     if (this.players.length < seats.min || this.players.length > seats.max) {
       return fail('wrong-player-count');
     }
+    // A seat held for someone reloading can't play a hand yet.
+    if (!this.players.every((p) => p.connected)) return fail('player-offline');
     if (this.mode === 'p4team') {
       const a = this.players.filter((p) => p.team === 'A').length;
       const b = this.players.filter((p) => p.team === 'B').length;
@@ -596,12 +599,15 @@ export class Room {
     player.socketId = null;
 
     if (this.phase === 'lobby') {
-      this.removeSeat(player.id);
-      if (this.players.length === 0) {
-        this.close('everyone left the lobby');
+      if (opts.leaving) {
+        this.vacateLobbySeat(player.id);
         return;
       }
+      // A dropped connection, most often a page reload: hold the seat briefly
+      // so the player comes back to the same lobby instead of an empty join
+      // form (and a lone host's room isn't closed under them).
       this.ensureConnectedHost();
+      this.setDisconnectTimer(player.id, () => this.vacateLobbySeat(player.id), LOBBY_RECONNECT_GRACE_MS);
       this.change();
       return;
     }
@@ -699,14 +705,26 @@ export class Room {
     this.phase = 'paused';
   }
 
-  private setDisconnectTimer(playerId: string, onExpire: () => void): void {
+  private setDisconnectTimer(playerId: string, onExpire: () => void, ms = RECONNECT_GRACE_MS): void {
     const previous = this.disconnectTimers.get(playerId);
     if (previous) clearTimeout(previous);
     const handle = setTimeout(() => {
       this.disconnectTimers.delete(playerId);
       onExpire();
-    }, RECONNECT_GRACE_MS);
+    }, ms);
     this.disconnectTimers.set(playerId, handle);
+  }
+
+  /** Free a lobby seat for good; the room closes once nobody is left in it. */
+  private vacateLobbySeat(playerId: string): void {
+    if (this.closed || this.phase !== 'lobby') return;
+    this.removeSeat(playerId);
+    if (this.players.length === 0) {
+      this.close('everyone left the lobby');
+      return;
+    }
+    this.ensureConnectedHost();
+    this.change();
   }
 
   private removeSeat(playerId: string): void {

@@ -3,6 +3,7 @@ import {
   ANSWER_TIMEOUT_MS,
   HAND_IDLE_TIMEOUT_MS,
   HAND_RESULT_DISPLAY_MS,
+  LOBBY_RECONNECT_GRACE_MS,
   RECONNECT_GRACE_MS,
   solveCards,
   type RuleSet,
@@ -213,6 +214,48 @@ describe('host and seats after a match', () => {
     room.join({ id: 'b', name: 'B', socketId: 's-b' });
     room.disconnect('s-a');
     expect(room.hostId).toBe('b');
+  });
+
+  it('holds a dropped lobby seat so a reload lands back in the same lobby', () => {
+    const room = new Room('ABCDEF', { id: 'a', name: 'A', socketId: 's-a' }, 'ffa', RULES, events());
+    room.disconnect('s-a');
+    expect(room.closed).toBe(false);
+    expect(room.players.map((p) => [p.id, p.connected])).toEqual([['a', false]]);
+    vi.advanceTimersByTime(LOBBY_RECONNECT_GRACE_MS - 1);
+    expect(room.reconnect('a', 's-a2').ok).toBe(true);
+    // Back in time: the expired timer must not remove the seat later.
+    vi.advanceTimersByTime(LOBBY_RECONNECT_GRACE_MS);
+    expect(room.closed).toBe(false);
+    expect(room.players[0]!.connected).toBe(true);
+  });
+
+  it('frees a dropped lobby seat after the grace, and closes an empty lobby', () => {
+    const room = new Room('ABCDEF', { id: 'a', name: 'A', socketId: 's-a' }, 'ffa', RULES, events());
+    room.join({ id: 'b', name: 'B', socketId: 's-b' });
+    room.disconnect('s-b');
+    vi.advanceTimersByTime(LOBBY_RECONNECT_GRACE_MS);
+    expect(room.players.map((p) => p.id)).toEqual(['a']);
+    room.disconnect('s-a');
+    vi.advanceTimersByTime(LOBBY_RECONNECT_GRACE_MS);
+    expect(room.closed).toBe(true);
+  });
+
+  it('frees a lobby seat at once on an explicit leave', () => {
+    const room = new Room('ABCDEF', { id: 'a', name: 'A', socketId: 's-a' }, 'ffa', RULES, events());
+    room.join({ id: 'b', name: 'B', socketId: 's-b' });
+    room.disconnect('s-b', { leaving: true });
+    expect(room.players.map((p) => p.id)).toEqual(['a']);
+    room.disconnect('s-a', { leaving: true });
+    expect(room.closed).toBe(true);
+  });
+
+  it('will not start while a lobby seat is reconnecting', () => {
+    const room = new Room('ABCDEF', { id: 'a', name: 'A', socketId: 's-a' }, 'ffa', RULES, events());
+    room.join({ id: 'b', name: 'B', socketId: 's-b' });
+    room.disconnect('s-b');
+    expect(room.start('a')).toEqual({ ok: false, error: 'player-offline' });
+    room.reconnect('b', 's-b2');
+    expect(room.start('a')).toEqual({ ok: true });
   });
 });
 
