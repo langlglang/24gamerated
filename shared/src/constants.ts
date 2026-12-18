@@ -29,7 +29,7 @@ export const ANSWER_TIMEOUT_MS = 10_000;
 export const HAND_IDLE_TIMEOUT_MS = 120_000;
 
 /** How long the post-hand result overlay stays up before the next deal. */
-export const HAND_RESULT_DISPLAY_MS = 5_000;
+export const HAND_RESULT_DISPLAY_MS = 3_500;
 
 /** A disconnected player keeps their seat this long before the room ends. */
 export const RECONNECT_GRACE_MS = 60_000;
