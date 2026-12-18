@@ -36,6 +36,8 @@ export function Lobby({ state, selfId, onConfigure, onSetTeam, onStart, onLeave 
     state.mode !== 'p4team' ||
     (state.players.filter((p) => p.team === 'A').length === 2 &&
       state.players.filter((p) => p.team === 'B').length === 2);
+  // A seat held for someone who is reloading; the server won't start without them.
+  const anyOffline = state.players.some((p) => !p.connected);
   const [copied, setCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
 
@@ -89,6 +91,7 @@ export function Lobby({ state, selfId, onConfigure, onSetTeam, onStart, onLeave 
                 {p.name}
                 {p.id === selfId && <span className="text-muted"> (you)</span>}
                 {p.isHost && <span className="ml-1 text-xs text-ink">host</span>}
+                {!p.connected && <span className="ml-1 text-xs text-muted">reconnecting…</span>}
               </span>
               {state.mode === 'p4team' && (
                 <span className="flex gap-1">
@@ -156,14 +159,16 @@ export function Lobby({ state, selfId, onConfigure, onSetTeam, onStart, onLeave 
         <button
           type="button"
           className="btn-primary text-lg"
-          disabled={!ready || !teamsBalanced}
+          disabled={!ready || !teamsBalanced || anyOffline}
           onClick={onStart}
         >
           {!ready
             ? `Waiting for ${short} more`
             : !teamsBalanced
               ? 'Teams must be 2 and 2'
-              : 'Start match'}
+              : anyOffline
+                ? 'Waiting for everyone to reconnect'
+                : 'Start match'}
         </button>
       ) : (
         <p className="text-center text-sm text-muted">Waiting for the host to start…</p>

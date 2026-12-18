@@ -34,6 +34,13 @@ export const HAND_RESULT_DISPLAY_MS = 5_000;
 /** A disconnected player keeps their seat this long before the room ends. */
 export const RECONNECT_GRACE_MS = 60_000;
 
+/**
+ * A dropped lobby seat (most often a page reload) is held this long, so the
+ * player lands back in the same lobby. Short, because the host cannot start
+ * while a seat is offline.
+ */
+export const LOBBY_RECONNECT_GRACE_MS = 15_000;
+
 /** Rooms with no activity at all are garbage-collected after this. */
 export const ROOM_IDLE_TIMEOUT_MS = 10 * 60_000;
 

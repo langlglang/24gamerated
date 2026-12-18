@@ -58,7 +58,7 @@ const REJECTION_TEXT: Record<ActionRejection, string> = {
   'name-taken': 'That name is already taken in this room.',
   'wrong-player-count': 'The player count does not match the selected mode.',
   'teams-unbalanced': 'Teams must be 2 and 2.',
-  'player-offline': 'Everyone has to be connected to start another match.',
+  'player-offline': 'Everyone has to be connected to start.',
   'invalid-combine': 'That move is not legal.',
 };
 

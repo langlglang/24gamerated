@@ -243,6 +243,28 @@ export default function App() {
     if (game.matchFound) setScreen('home');
   }, [game.matchFound]);
 
+  // The rules popup: once per visit for guests; signed-in players can turn it
+  // off for good (per account, on this device). Decided once auth has loaded,
+  // never over a room in progress.
+  // Every hook must sit above the early returns below (reset, practice,
+  // daily): a hook after them makes React throw when those screens open,
+  // which blanked the page and kept the URL from changing.
+  const [welcome, setWelcome] = useState(false);
+  const welcomeDecided = useRef(false);
+  useEffect(() => {
+    if (welcomeDecided.current || auth.loading || resetToken) return;
+    welcomeDecided.current = true;
+    if (roomCode || !WELCOME_ON.includes(screen)) return;
+    if (storageGet(() => sessionStorage, WELCOME_SEEN)) return;
+    if (auth.user && storageGet(() => localStorage, welcomeHiddenKey(auth.user.id))) return;
+    setWelcome(true);
+  }, [auth.loading, auth.user, roomCode, screen, resetToken]);
+  const closeWelcome = (dontShowAgain: boolean) => {
+    setWelcome(false);
+    storageSet(() => sessionStorage, WELCOME_SEEN, '1');
+    if (dontShowAgain && auth.user) storageSet(() => localStorage, welcomeHiddenKey(auth.user.id), '1');
+  };
+
   if (resetToken) {
     return (
       <ResetPassword
@@ -293,25 +315,6 @@ export default function App() {
   const leaveRoom = () => {
     game.leave();
     setScreen('home');
-  };
-
-  // The rules popup: once per visit for guests; signed-in players can turn it
-  // off for good (per account, on this device). Decided once auth has loaded,
-  // never over a room in progress.
-  const [welcome, setWelcome] = useState(false);
-  const welcomeDecided = useRef(false);
-  useEffect(() => {
-    if (welcomeDecided.current || auth.loading || resetToken) return;
-    welcomeDecided.current = true;
-    if (roomCode || !WELCOME_ON.includes(screen)) return;
-    if (storageGet(() => sessionStorage, WELCOME_SEEN)) return;
-    if (auth.user && storageGet(() => localStorage, welcomeHiddenKey(auth.user.id))) return;
-    setWelcome(true);
-  }, [auth.loading, auth.user, roomCode, screen, resetToken]);
-  const closeWelcome = (dontShowAgain: boolean) => {
-    setWelcome(false);
-    storageSet(() => sessionStorage, WELCOME_SEEN, '1');
-    if (dontShowAgain && auth.user) storageSet(() => localStorage, welcomeHiddenKey(auth.user.id), '1');
   };
 
   return (
