@@ -7,8 +7,11 @@ import {
   puzzleCardCount,
   puzzleShareText,
   reachableValues,
+  PUZZLE_24_CUTOVER,
+  PUZZLE_RULES,
 } from './puzzle.js';
 import { tableFromCards } from './validator.js';
+import { solveCards } from './solver.js';
 
 const DAYS = Array.from({ length: 14 }, (_, i) => new Date(Date.UTC(2026, 10, 20 + i)).toISOString().slice(0, 10));
 
@@ -131,5 +134,89 @@ describe('distribution helpers', () => {
       expect(() => dailyPuzzle(bad)).toThrow(RangeError);
       expect(() => puzzleCardCount(bad)).toThrow(RangeError);
     }
+  });
+});
+
+// ---------------------------------------------------------------- 24 daily (from the cutover)
+
+describe('daily 24 cutover', () => {
+  // Computed with the 5/6-card generator before the cutover existed. Earlier
+  // days must never change: the server accepts yesterday's solve and stats are per day.
+  const OLD = [
+    { day: '2026-11-17', number: 1, ranks: [10, 11, 8, 2, 13], target: 985, ways: 1 },
+    { day: '2026-12-18', number: 32, ranks: [9, 11, 6, 10, 13, 5], target: 813, ways: 12 },
+    { day: '2026-12-19', number: 33, ranks: [2, 6, 9, 7, 7, 13], target: 629, ways: 10 },
+  ];
+
+  it('exports the cutover day', () => {
+    expect(PUZZLE_24_CUTOVER).toBe('2026-12-20');
+  });
+
+  it('keeps every day before the cutover exactly as it was', () => {
+    for (const o of OLD) {
+      expect(dailyPuzzle(o.day)).toEqual({
+        day: o.day,
+        number: o.number,
+        cards: o.ranks.map((rank, i) => ({ id: `p${i}`, rank, suit: (['S', 'H', 'D', 'C'] as const)[i % 4] })),
+        target: o.target,
+        ways: o.ways,
+      });
+    }
+    expect(puzzleCardCount('2026-12-19')).toBe(6); // Saturday, old rules
+  }, 30_000);
+
+  it('deals 4 cards with target 24 from the cutover on', () => {
+    for (const day of ['2026-12-20', '2026-12-21', '2026-12-25', '2027-01-01', '2030-06-15']) {
+      const p = dailyPuzzle(day);
+      expect(puzzleCardCount(day)).toBe(4);
+      expect(p.cards).toHaveLength(4);
+      expect(p.target).toBe(24);
+      expect(p.ways).toBeGreaterThan(0);
+      expect(p.cards.map((c) => c.id)).toEqual(['p0', 'p1', 'p2', 'p3']);
+      for (const c of p.cards) {
+        expect(Number.isInteger(c.rank)).toBe(true);
+        expect(c.rank).toBeGreaterThanOrEqual(1);
+        expect(c.rank).toBeLessThanOrEqual(13);
+      }
+    }
+  });
+
+  // Pinned deals for 24 days. If the generator's RNG use changes, these change,
+  // and so would today's and yesterday's live puzzles: that must be deliberate.
+  const NEW = [
+    { day: '2026-12-20', number: 34, ranks: [7, 13, 9, 5], ways: 35 },
+    { day: '2026-12-21', number: 35, ranks: [10, 13, 5, 3], ways: 9 },
+    { day: '2026-12-22', number: 36, ranks: [3, 5, 4, 10], ways: 35 },
+    { day: '2027-01-01', number: 46, ranks: [8, 4, 5, 6], ways: 5 },
+    { day: '2030-06-15', number: 1307, ranks: [9, 13, 7, 1], ways: 4 },
+  ];
+
+  it('deals the pinned puzzle for new days', () => {
+    for (const n of NEW) {
+      expect(dailyPuzzle(n.day)).toEqual({
+        day: n.day,
+        number: n.number,
+        cards: n.ranks.map((rank, i) => ({ id: `p${i}`, rank, suit: (['S', 'H', 'D', 'C'] as const)[i % 4] })),
+        target: 24,
+        ways: n.ways,
+      });
+    }
+  });
+
+  it('is deterministic for new days (regenerated, not cached)', () => {
+    const a = dailyPuzzle('2026-12-22');
+    // The cache keeps 3 days and evicts the oldest, so 3 later days push 2026-12-22 out.
+    for (const later of ['2027-02-01', '2027-02-02', '2027-02-03']) dailyPuzzle(later);
+    const b = dailyPuzzle('2026-12-22');
+    expect(b).not.toBe(a); // a fresh object, so the generator really ran again
+    expect(b).toEqual(a);
+    expect(puzzleCardCount('2026-12-22')).toBe(4);
+  });
+
+  it('accepts a real solution for a new day', () => {
+    const p = dailyPuzzle(PUZZLE_24_CUTOVER);
+    const solved = solveCards(p.cards, PUZZLE_RULES);
+    expect(solved.solvable).toBe(true);
+    expect(checkPuzzleSolution(p, solved.steps!)).toEqual({ ok: true });
   });
 });

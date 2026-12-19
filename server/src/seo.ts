@@ -58,9 +58,9 @@ ${nav}</main>`,
   '/daily': {
     title: 'Daily 24 puzzle – a new math puzzle every day',
     description:
-      'One puzzle a day, the same for everyone: use every card to hit the target. See how your time compares with other players and share your result.',
+      'One 24 puzzle a day, the same for everyone and always solvable: use all four cards to make 24. See how much faster you were than other players and share your result.',
     sitemap: 0.8,
-    body: `<main><h1>Daily 24 puzzle</h1><p>A new puzzle every day at midnight UTC, the same for everyone. Use every card to reach the target and compare your time.</p>${nav}</main>`,
+    body: `<main><h1>Daily 24 puzzle</h1><p>A new puzzle every day at midnight UTC, the same for everyone. Four cards, always solvable: use each card once with +, −, × and ÷ to make 24 (fractions and negatives allowed), then see what share of players you beat.</p>${nav}</main>`,
   },
   '/practice': {
     title: 'Practice 24 – solo training mode',

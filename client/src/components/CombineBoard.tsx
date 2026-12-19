@@ -20,7 +20,7 @@ interface Props {
   /** Bumped by the parent whenever the server rejects a combine. */
   errorNonce?: number;
   errorMessage?: string | null;
-  /** Card grid columns; 3 keeps a 5-6 card deal on one phone screen. */
+  /** Card grid columns: 2 for four cards; 3 keeps a 5-6 card deal (older dailies) on one phone screen. */
   columns?: 2 | 3;
 }
 

@@ -507,7 +507,7 @@ function Play({
         onCombine={combine}
         errorNonce={error?.nonce ?? 0}
         errorMessage={error?.message ?? null}
-        columns={3}
+        columns={puzzle.cards.length > 4 ? 3 : 2}
       />
 
       <p role="status" aria-live="polite" className="text-center font-medium empty:hidden">
@@ -538,7 +538,10 @@ function Play({
           Start over
         </button>
       </div>
-      <p className="text-center text-sm text-muted">Unlimited tries. The clock keeps running until you solve it.</p>
+      <p className="text-center text-sm text-muted">
+        Use each card once with +, −, × and ÷. Fractions and negatives are allowed along the way.
+        Unlimited tries; the clock keeps running until you solve it.
+      </p>
     </div>
   );
 }
@@ -658,9 +661,26 @@ function Solved({
 
   return (
     <div className="flex flex-col gap-5 pt-2">
-      <div className="text-center">
+      <div className="flex flex-col items-center gap-1 text-center" aria-live="polite">
         <p className="eyebrow">Solved · Make {puzzle.target}</p>
-        <p className="font-display text-6xl font-extrabold tabular-nums">{formatDailyTime(mineTime)}</p>
+        <p className="font-display text-4xl font-extrabold leading-tight sm:text-5xl">
+          {state.kind === 'idle' || state.kind === 'loading' ? (
+            <span className="text-muted">Ranking your time…</span>
+          ) : firstSolver ? (
+            'First to solve today'
+          ) : pct !== null ? (
+            <>
+              Faster than <span className="tabular-nums">{pct}%</span>
+              <span className="block text-2xl font-bold sm:text-3xl">of players{!counted && ' (estimate)'}</span>
+            </>
+          ) : (
+            'Solved it'
+          )}
+        </p>
+        <p className="mt-1 font-display text-3xl font-bold tabular-nums">
+          <span className="sr-only">Your time </span>
+          {formatDailyTime(mineTime)}
+        </p>
       </div>
 
       <section className="panel flex flex-col gap-3 p-4" aria-labelledby="curve-title">
@@ -676,12 +696,6 @@ function Solved({
         ) : stats ? (
           <>
             <SolveCurve buckets={stats.buckets} timeMs={mineTime} />
-            {pct !== null && (
-              <p className="text-center text-lg">
-                Faster than <strong>{pct}%</strong> of players
-                {!counted && ' (estimate)'}
-              </p>
-            )}
             <p className="text-center text-sm text-muted">
               {stats.solvers.toLocaleString()} {stats.solvers === 1 ? 'player has' : 'players have'} solved
               today’s puzzle

@@ -88,7 +88,7 @@ export function HowToPlay({ onHome, onPlay, onSolver }: { onHome: () => void; on
           </li>
           <li>A failed buzz locks you out of that hand; the others keep going on the same cards.</li>
           <li>A match is 13 hands, one full deck. Rooms take 2 to 10 players, or 2 v 2 teams.</li>
-          <li>Ranked matches are 1 v 1 and move your rating. The daily puzzle is the same for everyone.</li>
+          <li>Ranked matches are 1 v 1 and move your rating. The daily puzzle is the same for everyone: four cards, always solvable (fractions and negatives allowed), ranked by how fast you solve it compared with other players.</li>
         </ul>
       </Section>
 
