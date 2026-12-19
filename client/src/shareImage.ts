@@ -43,16 +43,21 @@ export async function dailyResultImage(opts: {
   ctx.font = sans(34);
   ctx.fillText(`24 DAILY #${opts.number}  ·  MAKE ${opts.target}`, S / 2, 150);
 
+  // Headline: how this time ranks against everyone else today.
   ctx.fillStyle = INK;
-  ctx.font = display(250);
-  ctx.fillText(opts.timeLabel, S / 2, 400);
-
-  ctx.font = sans(48, 500);
-  ctx.fillText(
-    opts.pct === null ? 'Solved it.' : `Faster than ${opts.pct}% of players`,
-    S / 2,
-    490,
-  );
+  if (opts.pct === null) {
+    ctx.font = display(250);
+    ctx.fillText(opts.timeLabel, S / 2, 400);
+    ctx.font = sans(48, 500);
+    ctx.fillText('Solved it.', S / 2, 490);
+  } else {
+    ctx.font = sans(48, 600);
+    ctx.fillText('Faster than', S / 2, 240);
+    ctx.font = display(200);
+    ctx.fillText(`${opts.pct}%`, S / 2, 420);
+    ctx.font = sans(48, 500);
+    ctx.fillText(`of players  ·  ${opts.timeLabel}`, S / 2, 500);
+  }
 
   // The day's solve-time curve with this player's time marked.
   const n = opts.buckets.length;

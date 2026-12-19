@@ -2,19 +2,35 @@ import type { Card, Suit } from './cards.js';
 import { assertDailyKey, seededRandom, dailyNumber } from './daily.js';
 import { equals, rational } from './rational.js';
 import type { CombineStep, RuleSet } from './types.js';
+import { TARGET_VALUE } from './constants.js';
+import { solveValues } from './solver.js';
 import { applyCombine, tableFromCards } from './validator.js';
 
 /**
- * Daily puzzle: one deal a day, the same for everyone. 5 cards Monday to
- * Thursday, 6 Friday to Sunday, combined with + − × ÷ (every card used once)
- * to hit a 3-digit target. Solved or not; time is the only measure.
+ * Daily puzzle: one deal a day, the same for everyone, combined with
+ * + − × ÷ (every card used once). Solved or not; time is the only measure,
+ * and the headline result is how that time ranks against everyone else who
+ * solved the same day ("faster than X% of players", see `fasterThanPct`).
  *
- * The target is picked by an exhaustive search over the deal so it is always
- * reachable and has only a handful of solutions — big enough to be fair,
- * small enough that nobody stumbles into it.
+ * From `PUZZLE_24_CUTOVER` on: a classic 24. Four cards (ranks 1–13), the
+ * target is always 24, and the deal is guaranteed solvable under
+ * `PUZZLE_RULES` (fractions and negatives allowed), checked exactly with the
+ * rational solver.
+ *
+ * Before the cutover (legacy, kept so past days never change): 5 cards Monday
+ * to Thursday, 6 Friday to Sunday, and a 3-digit target picked by an
+ * exhaustive search over the deal so it is reachable with only a handful of
+ * solutions.
  */
 
 export const PUZZLE_RULES: RuleSet = { fractions: true, negatives: true };
+/**
+ * First UTC day ("YYYY-MM-DD") dealt as a 4-card, target-24 puzzle. Earlier
+ * days use the legacy generator unchanged (the server still accepts
+ * yesterday's solve, and stats are per day).
+ */
+export const PUZZLE_24_CUTOVER = '2026-12-20';
+/** Target range of the legacy (pre-cutover) puzzles only. */
 export const PUZZLE_TARGET_RANGE = { min: 100, max: 999 } as const;
 /** Solve counts (expression trees, so a+b and b+a count twice) we accept. */
 const WAYS_BANDS: readonly (readonly [number, number])[] = [
@@ -40,9 +56,18 @@ export interface DailyPuzzle {
   readonly ways: number;
 }
 
-/** 5 cards Mon–Thu, 6 Fri–Sun (UTC). Throws on an invalid day key. */
-export function puzzleCardCount(day: string): 5 | 6 {
+/** True for days dealt by the 4-card, target-24 generator. Throws on an invalid day key. */
+export function isPuzzle24Day(day: string): boolean {
   assertDailyKey(day);
+  return day >= PUZZLE_24_CUTOVER; // ISO dates: string order is date order
+}
+
+/**
+ * Cards in the day's deal: 4 from `PUZZLE_24_CUTOVER` on; before it 5 Mon–Thu
+ * and 6 Fri–Sun (UTC). Throws on an invalid day key.
+ */
+export function puzzleCardCount(day: string): 4 | 5 | 6 {
+  if (isPuzzle24Day(day)) return 4;
   const weekday = new Date(`${day}T00:00:00Z`).getUTCDay(); // 0 = Sunday
   return weekday === 0 || weekday >= 5 ? 6 : 5;
 }
@@ -131,7 +156,40 @@ export function dailyPuzzle(day: string): DailyPuzzle {
   assertDailyKey(day);
   const hit = cache.get(day);
   if (hit) return hit;
+  const puzzle = isPuzzle24Day(day) ? puzzle24(day) : legacyPuzzle(day);
+  remember(day, puzzle);
+  return puzzle;
+}
 
+function dealCards(ranks: readonly number[]): Card[] {
+  return ranks.map((rank, i) => ({ id: `p${i}`, rank, suit: SUITS[i % SUITS.length]! }));
+}
+
+/** Deterministic fallback, never expected to be needed: 1 × 2 × 3 × 4 = 24. */
+const FALLBACK_24: readonly number[] = [1, 2, 3, 4];
+
+/**
+ * Four random ranks, redrawn until the hand makes 24 under `PUZZLE_RULES`.
+ * Solvability is decided by the exact rational solver (the same arithmetic
+ * `checkPuzzleSolution` uses), so every dealt hand has an accepted answer.
+ * Most random hands are solvable, so a few draws suffice.
+ */
+function puzzle24(day: string): DailyPuzzle {
+  const random = seededRandom(`24-puzzle:${day}`);
+  let ranks = FALLBACK_24;
+  for (let attempt = 0; attempt < 1000; attempt++) {
+    const draw = Array.from({ length: 4 }, () => 1 + Math.floor(random() * 13));
+    if (solveValues(draw, PUZZLE_RULES).solvable) {
+      ranks = draw;
+      break;
+    }
+  }
+  const ways = reachableValues(ranks).get(valueKey(TARGET_VALUE))?.n ?? 1;
+  return { day, number: dailyNumber(day), cards: dealCards(ranks), target: TARGET_VALUE, ways };
+}
+
+/** The pre-cutover generator. Do not change: it must keep reproducing past days exactly. */
+function legacyPuzzle(day: string): DailyPuzzle {
   const random = seededRandom(`24-puzzle:${day}`);
   const count = puzzleCardCount(day);
   for (const [minWays, maxWays] of WAYS_BANDS) {
@@ -149,15 +207,13 @@ export function dailyPuzzle(day: string): DailyPuzzle {
         .sort((a, b) => a.v - b.v); // stable order so the pick is deterministic
       if (candidates.length === 0) continue;
       const pick = candidates[Math.floor(random() * candidates.length)]!;
-      const puzzle: DailyPuzzle = {
+      return {
         day,
         number: dailyNumber(day),
-        cards: ranks.map((rank, i) => ({ id: `p${i}`, rank, suit: SUITS[i % SUITS.length]! })),
+        cards: dealCards(ranks),
         target: Math.round(pick.v),
         ways: pick.n,
       };
-      remember(day, puzzle);
-      return puzzle;
     }
   }
   throw new Error(`no puzzle found for ${day}`);
