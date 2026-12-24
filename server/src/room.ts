@@ -374,6 +374,12 @@ export class Room {
       this.finishMatch();
       return;
     }
+    // A regular hand dealt to people still at the table is a match in
+    // progress, even if nobody can solve it: without this, a run of about
+    // five unsolved hands looked idle and the sweeper closed the room on
+    // everyone. A regular match is at most 13 hands, so this can't keep a
+    // room alive forever; sudden death can, so it still doesn't count.
+    if (!this.isTiebreak && this.players.some((p) => p.connected)) this.touch();
 
     this.currentCards = hand;
     this.currentSolve = solveCards(hand, this.rules);
