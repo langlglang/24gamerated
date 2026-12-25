@@ -19,7 +19,7 @@ services:
   - type: web
     name: 24gamerated
     runtime: node
-    plan: free
+    plan: starter
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /healthz
