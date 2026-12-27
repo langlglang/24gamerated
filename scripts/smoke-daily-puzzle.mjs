@@ -34,7 +34,7 @@ function solve(puzzle) {
 }
 
 const pz = await api('GET', '/api/daily/puzzle');
-ok(pz.status === 200 && pz.json.cards.length >= 5 && pz.json.target >= 100, `puzzle no auth (${pz.json?.cards?.length} cards, target ${pz.json?.target})`);
+ok(pz.status === 200 && pz.json.cards.length === 4 && pz.json.target === 24, `puzzle no auth (${pz.json?.cards?.length} cards, target ${pz.json?.target})`);
 ok(pz.json && !('ways' in pz.json), 'puzzle has no ways/solution');
 const day = pz.json.day;
 const steps = solve(dailyPuzzle(day));
@@ -108,6 +108,35 @@ const pr = await api('GET', '/api/daily/puzzle', null, s);
 ok(pr.status === 200 && /no-store/.test(pr.headers ?? '') && typeof pr.json?.startTicket === 'string', 'puzzle -> 200, no-store, with a start ticket');
 r = await api('POST', '/api/daily/solve', { day, steps, timeMs: 1 }, s);
 ok(r.status === 200 && r.json.mine.timeMs >= Date.now() - opened - 500, `refetch did not reset s's clock (${r.json?.mine?.timeMs})`);
+
+// Guests are on the curve too, once per run, and move to the account on sign-in.
+const solversNow = async () => (await api('GET', '/api/daily/stats')).json.solvers;
+const before = await solversNow();
+const [g1, g2] = [(await api('GET', '/api/daily/puzzle')).json.startTicket, (await api('GET', '/api/daily/puzzle')).json.startTicket];
+r = await api('POST', '/api/daily/guest-solve', { day, steps, startTicket: g1 });
+ok(r.status === 400 && r.json.code === 'too-fast' && (await solversNow()) === before, 'guest under 3 s -> too-fast, not counted');
+r = await api('POST', '/api/daily/guest-solve', { day, steps, startTicket: 'junk' });
+ok(r.status === 400 && r.json.code === 'no-start', 'guest without a real ticket -> no-start');
+await sleep(3200);
+r = await api('POST', '/api/daily/guest-solve', { day, steps: wrong, startTicket: g1 });
+ok(r.status === 400 && r.json.code === 'not-target' && (await solversNow()) === before, 'guest wrong answer -> not counted');
+r = await api('POST', '/api/daily/guest-solve', { day, steps, startTicket: g1 });
+const g = r.json;
+ok(r.status === 200 && g.stats.solvers === before + 1 && g.stats.mine.timeMs === g.timeMs && g.stats.mine.fasterThanPct !== null,
+  `guest counted: ${before} -> ${g.stats?.solvers}, faster than ${g.stats?.mine?.fasterThanPct}%`);
+await sleep(300);
+r = await api('POST', '/api/daily/guest-solve', { day, steps, startTicket: g1 });
+ok(r.json.timeMs === g.timeMs && r.json.stats.solvers === before + 1, 'same guest again: same time, not counted twice');
+r = await api('POST', '/api/daily/guest-solve', { day, steps, startTicket: g1, solveReceipt: g.solveReceipt });
+ok(r.json.timeMs === g.timeMs && r.json.stats.solvers === before + 1, 'again with the receipt: still one result');
+const [x, y] = await Promise.all([1, 2].map(() => api('POST', '/api/daily/guest-solve', { day, steps, startTicket: g2 })));
+ok(x.json.timeMs === y.json.timeMs && (await solversNow()) === before + 2, 'double-tap: one result, same time both ways');
+r = await api('POST', '/api/daily/solve', { day, steps, startTicket: g1, solveReceipt: g.solveReceipt }, n);
+ok(r.status === 200 && r.json.solvers === before + 2 && r.json.mine.timeMs === g.timeMs, `guest signs in: moved to the account, still ${r.json.solvers} solvers`);
+r = await api('POST', '/api/daily/solve', { day, steps, startTicket: g2, solveReceipt: x.json.solveReceipt }, n);
+ok(r.status === 200 && r.json.solvers === before + 1 && r.json.mine.timeMs === g.timeMs, 'second guest run by the same account: first solve stands, guest copy dropped');
+await sleep(5200);
+ok((await solversNow()) === before + 1, 'the count still agrees once re-read from the database');
 
 for (const [m, p] of [['GET', '/api/daily/today'], ['POST', '/api/daily/submit'], ['GET', '/api/daily/leaderboard'], ['POST', '/api/friends'], ['DELETE', '/api/friends/00000000-0000-0000-0000-000000000000']]) {
   r = await api(m, p, m === 'GET' ? null : {}, a);

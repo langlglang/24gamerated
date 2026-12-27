@@ -204,4 +204,22 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    name: '008_daily_guest_solves',
+    sql: `
+      -- Daily solves by players without an account, so everyone is on the curve.
+      -- Nothing here identifies a person: a run is known only by when its start
+      -- ticket was issued (unique per ticket), which makes a repeat post a no-op
+      -- and lets the row move to an account if the player signs in.
+      CREATE TABLE IF NOT EXISTS daily_guest_solves (
+        day        date NOT NULL,
+        started_ms bigint NOT NULL,
+        time_ms    integer NOT NULL CHECK (time_ms >= 0),
+        created_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (day, started_ms)
+      );
+
+      CREATE INDEX IF NOT EXISTS daily_guest_solves_day_time_idx ON daily_guest_solves (day, time_ms);
+    `,
+  },
 ];

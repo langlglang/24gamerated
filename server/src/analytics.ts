@@ -169,7 +169,8 @@ export async function statsReport(n: number): Promise<StatsReport> {
               coalesce((SELECT sum(views) FROM page_views p WHERE p.day = d.day), 0)::int AS views,
               (SELECT count(*) FROM users u WHERE u.created_at::date = d.day)::int AS "newAccounts",
               (SELECT count(*) FROM matches m WHERE m.played_at::date = d.day)::int AS "ratedMatches",
-              (SELECT count(*) FROM daily_solves s WHERE s.day = d.day)::int AS "dailySolves",
+              ((SELECT count(*) FROM daily_solves s WHERE s.day = d.day)
+                + (SELECT count(*) FROM daily_guest_solves g WHERE g.day = d.day))::int AS "dailySolves",
               (SELECT jsonb_object_agg(name, count) FROM game_events g WHERE g.day = d.day) AS events
          FROM d ORDER BY d.day DESC`,
     ),
@@ -198,7 +199,8 @@ export async function daySummary(day: string): Promise<string> {
          (SELECT coalesce(sum(views), 0) FROM page_views WHERE day = $1::date)::int AS views,
          (SELECT count(*) FROM users WHERE created_at::date = $1::date)::int AS accounts,
          (SELECT count(*) FROM matches WHERE played_at::date = $1::date)::int AS ranked,
-         (SELECT count(*) FROM daily_solves WHERE day = $1::date)::int AS solves,
+         ((SELECT count(*) FROM daily_solves WHERE day = $1::date)
+           + (SELECT count(*) FROM daily_guest_solves WHERE day = $1::date))::int AS solves,
          (SELECT jsonb_object_agg(name, count) FROM game_events WHERE day = $1::date) AS events`,
       [day],
     ),

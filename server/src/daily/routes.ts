@@ -19,12 +19,25 @@ import {
 } from '@24game/shared';
 import { requireAuth, requireDatabase, type AuthedRequest } from '../auth/routes.js';
 import { bearerFrom, tokenMatchesPassword, verifyToken } from '../auth/tokens.js';
-import { dailyElapsedMs, dailySolveTimes, getDailySolve, recordDailyStart, saveDailySolve } from '../db/daily.js';
+import {
+  dailyElapsedMs,
+  dailySolveTimes,
+  getDailySolve,
+  getGuestSolve,
+  recordDailyStart,
+  removeGuestSolves,
+  saveDailySolve,
+  saveGuestSolve,
+} from '../db/daily.js';
 import { isDatabaseConfigured } from '../db/pool.js';
 import { findById, isTestEmail } from '../db/users.js';
-import { signSolveReceipt, signStartTicket, verifySolveReceipt, verifyStartTicket } from './ticket.js';
+import { SlidingWindowLimiter } from '../throttle.js';
+import { signSolveReceipt, signStartTicket, uniqueIssueTime, verifySolveReceipt, verifyStartTicket } from './ticket.js';
 
 const MAX_STEPS = 5;
+
+/** New guest results per address: roomy enough for a whole classroom, too slow to flood the curve. */
+const guestSolvesPerIp = new SlidingWindowLimiter(60, 10 * 60_000);
 
 function isOpenDay(day: unknown): day is string {
   const today = dailyKey();
@@ -126,6 +139,14 @@ async function statsView(day: string, userId: string | null): Promise<DailyStats
     cachedSolveTimes(day),
     userId ? getDailySolve(userId, day) : Promise.resolve(null),
   ]);
+  return buildStats(day, times, mine);
+}
+
+function buildStats(
+  day: string,
+  times: readonly number[],
+  mine: { timeMs: number; isTestAccount: boolean } | null,
+): DailyStatsView {
   const mineMs = mine ? mine.timeMs : null;
   const n = times.length;
   const medianMs =
@@ -172,7 +193,7 @@ export function warmDailyPuzzles(): void {
 
 /**
  * Daily puzzle: one puzzle per UTC day, solve time is the only measure.
- * Anyone can fetch the puzzle; saving a solve needs an account.
+ * Anyone can play and is counted on the curve; an account keeps the result.
  */
 export function createDailyRouter(): express.Router {
   const router = express.Router();
@@ -192,7 +213,7 @@ export function createDailyRouter(): express.Router {
         number: dailyNumber(day),
         cards: p.cards,
         target: p.target,
-        startTicket: signStartTicket(day, now),
+        startTicket: signStartTicket(day, uniqueIssueTime(day, now)),
       };
       // Never cached: each response carries its own start ticket, and a cached
       // copy could outlive midnight UTC and hand out yesterday's puzzle.
@@ -213,25 +234,57 @@ export function createDailyRouter(): express.Router {
     }
   });
 
-  // A guest's solve: checked and stamped, not stored (no account). The receipt
-  // pins when it happened, so posting it after signing in doesn't count the
-  // time spent signing in. Needs a valid start ticket, like any timed solve.
-  router.post('/daily/guest-solve', (req, res) => {
+  // A guest's solve: checked, timed by the server and counted on the curve. The
+  // receipt pins when it happened, so posting it after signing in doesn't count
+  // the time spent signing in. Needs a valid start ticket (or an earlier
+  // receipt for the same run), like any timed solve. Posting a run again just
+  // returns its stored time with the current stats.
+  router.post('/daily/guest-solve', async (req, res) => {
     try {
       const solve = readSolve(req, res);
       if (!solve) return;
+      const { day } = solve;
       const now = Date.now();
-      const startedAt = verifyStartTicket(req.body?.startTicket, solve.day, now);
+      const receipt = verifySolveReceipt(req.body?.solveReceipt, day, now);
+      const startedAt = receipt?.startedAt ?? verifyStartTicket(req.body?.startTicket, day, now);
       if (startedAt === null) {
         refuse(res, 'no-start', NO_START_MESSAGE);
         return;
       }
-      const timeMs = Math.min(now - startedAt, MAX_SOLVE_MS);
+      const solvedAt = receipt?.solvedAt ?? now;
+      const timeMs = Math.min(solvedAt - startedAt, MAX_SOLVE_MS);
       if (timeMs < MIN_SOLVE_MS) {
         refuse(res, 'too-fast', TOO_FAST_MESSAGE);
         return;
       }
-      const body: DailyGuestSolveResponse = { timeMs, solveReceipt: signSolveReceipt(solve.day, startedAt, now) };
+      let body: DailyGuestSolveResponse = {
+        timeMs,
+        solveReceipt: signSolveReceipt(day, startedAt, solvedAt),
+        stats: null,
+      };
+      if (isDatabaseConfigured()) {
+        try {
+          let stored = await getGuestSolve(day, startedAt);
+          if (stored === null) {
+            if (!guestSolvesPerIp.hit(req.ip ?? 'unknown')) {
+              res.status(429).json({ error: 'Too many results from your network right now. Try again in a few minutes.' });
+              return;
+            }
+            const saveStartedAt = Date.now();
+            const result = await saveGuestSolve(day, startedAt, timeMs);
+            if (result.saved) await addToCachedTimes(day, result.timeMs, saveStartedAt);
+            stored = result.timeMs;
+          }
+          body = {
+            timeMs: stored,
+            solveReceipt: signSolveReceipt(day, startedAt, startedAt + stored),
+            stats: buildStats(day, await cachedSolveTimes(day), { timeMs: stored, isTestAccount: false }),
+          };
+        } catch (err) {
+          // Still hand back the receipt: the client posts it again on the next visit.
+          console.error('[daily] recording guest solve failed:', err);
+        }
+      }
       res.set('Cache-Control', 'private, no-store');
       res.json(body);
     } catch (err) {
@@ -248,8 +301,18 @@ export function createDailyRouter(): express.Router {
       if (!solve) return;
       const { day, steps } = solve;
       const userId = req.user!.id;
+      const now = Date.now();
+      const receipt = verifySolveReceipt(req.body?.solveReceipt, day, now);
+      const ticketStart = verifyStartTicket(req.body?.startTicket, day, now);
+      // This run may already be on the curve as a guest's: the account's own
+      // solve replaces it.
+      const claimGuestRun = async () => {
+        const runs = [ticketStart, receipt?.startedAt ?? null].filter((t): t is number => t !== null);
+        if (await removeGuestSolves(day, runs)) timesCache.delete(day);
+      };
       // First solve stands; a repeat just returns the current stats.
       if (await getDailySolve(userId, day)) {
+        await claimGuestRun();
         res.json(await statsView(day, userId));
         return;
       }
@@ -262,11 +325,9 @@ export function createDailyRouter(): express.Router {
       // With no start at all the solve can't be timed: refused, not stored, so
       // it never reaches the curve.
       const accountElapsed = await dailyElapsedMs(userId, day);
-      const now = Date.now();
-      const receipt = verifySolveReceipt(req.body?.solveReceipt, day, now);
       const starts = [
-        accountElapsed === null ? null : now - accountElapsed,
-        verifyStartTicket(req.body?.startTicket, day, now),
+        accountElapsed === null ? null : Date.now() - accountElapsed,
+        ticketStart,
         receipt?.startedAt ?? null,
       ].filter((t): t is number => t !== null);
       if (starts.length === 0) {
@@ -285,6 +346,7 @@ export function createDailyRouter(): express.Router {
       const saved = await saveDailySolve(userId, day, storedMs, steps);
       // Test accounts are left out of the curve, so they aren't added to it either.
       if (saved && !isTestEmail(req.user!.email)) await addToCachedTimes(day, storedMs, saveStartedAt);
+      await claimGuestRun();
       res.json(await statsView(day, userId));
     } catch (err) {
       console.error('[daily] solve failed:', err);

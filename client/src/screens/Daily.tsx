@@ -589,16 +589,29 @@ function Solved({
       else setState({ kind: 'error', message: res.error });
     };
     void (async () => {
-      if (!signedIn && local.startTicket && !local.solveReceipt) {
-        // Guest: have the server check and stamp the solve now, so signing in
-        // later doesn't add to the time. If this fails, the solve is still
-        // timed from the start ticket when it's posted after sign-in.
+      if (!signedIn && !local.submitError && (local.startTicket || local.solveReceipt)) {
+        // Guest: the server times and counts the solve. Posting the same run
+        // again (every visit does) only returns its stored time and the curve.
+        // The receipt it sends back means signing in later doesn't add to the time.
+        setSubmitNote(null);
         const r = await dailyRequest<DailyGuestSolveResponse>('POST', '/api/daily/guest-solve', null, {
           day: puzzle.day,
           steps: solved.steps,
           startTicket: local.startTicket,
+          solveReceipt: local.solveReceipt,
         });
-        if (r.ok) onReceipt(r.data.solveReceipt, r.data.timeMs);
+        if (r.ok) {
+          onReceipt(r.data.solveReceipt, r.data.timeMs);
+          if (r.data.stats) {
+            setState({ kind: 'ready', stats: r.data.stats });
+            return;
+          }
+        } else if (isFinalRefusal(r)) {
+          onSubmitError(r.error);
+          setSubmitNote({ kind: 'refused', message: r.error });
+        } else {
+          setSubmitNote({ kind: 'retry', message: r.error });
+        }
       }
       if (!signedIn || !token || local.submitted || local.submitError) {
         showStats(await dailyRequest<DailyStatsView>('GET', statsPath, token));
@@ -631,7 +644,7 @@ function Solved({
   }, [attempt, signedIn, local, puzzle.day, solved, token, onSubmitted, onSubmitError, onReceipt]);
 
   const stats = state.kind === 'ready' ? state.stats : null;
-  // The server's own number counts this solve; a guest gets an estimate.
+  // The server's own number counts this solve; one it couldn't count gets an estimate.
   const mineTime = stats?.mine?.timeMs ?? solved.timeMs;
   const counted = Boolean(stats?.mine);
   // Null when there is no one to compare with (first solver) or no curve yet.
@@ -729,7 +742,7 @@ function Solved({
 
       {!signedIn && (
         <div className="flex flex-col gap-2 text-center">
-          <p className="text-sm text-muted">Sign in to be counted on the curve.</p>
+          <p className="text-sm text-muted">Sign in to save your results to an account.</p>
           <button type="button" className="btn-secondary h-12" onClick={onSignIn}>
             Sign in
           </button>
