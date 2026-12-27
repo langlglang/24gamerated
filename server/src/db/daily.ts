@@ -36,6 +36,45 @@ export async function getDailySolve(
   return row ? { timeMs: row.time_ms, isTestAccount: row.is_test } : null;
 }
 
+/**
+ * Record a guest's solve and return the time that stands: the one stored first
+ * for this run (`startedMs` is its start ticket's issue time).
+ */
+export async function saveGuestSolve(
+  day: string,
+  startedMs: number,
+  timeMs: number,
+): Promise<{ timeMs: number; saved: boolean }> {
+  const row = await queryOne<{ time_ms: number }>(
+    `INSERT INTO daily_guest_solves (day, started_ms, time_ms)
+          VALUES ($1, $2, $3)
+     ON CONFLICT (day, started_ms) DO NOTHING
+       RETURNING time_ms`,
+    [day, startedMs, timeMs],
+  );
+  if (row) return { timeMs: row.time_ms, saved: true };
+  return { timeMs: (await getGuestSolve(day, startedMs)) ?? timeMs, saved: false };
+}
+
+/** The stored time of a guest run, or null. */
+export async function getGuestSolve(day: string, startedMs: number): Promise<number | null> {
+  const row = await queryOne<{ time_ms: number }>(
+    `SELECT time_ms FROM daily_guest_solves WHERE day = $1 AND started_ms = $2`,
+    [day, startedMs],
+  );
+  return row ? row.time_ms : null;
+}
+
+/** Drop guest runs that now belong to an account, so nobody is counted twice. True when any was removed. */
+export async function removeGuestSolves(day: string, startedMs: readonly number[]): Promise<boolean> {
+  if (startedMs.length === 0) return false;
+  const rows = await query(
+    `DELETE FROM daily_guest_solves WHERE day = $1 AND started_ms = ANY($2::bigint[]) RETURNING started_ms`,
+    [day, startedMs],
+  );
+  return rows.length > 0;
+}
+
 /** Note when a signed-in player first opened a day's puzzle. Later opens keep the first time. */
 export async function recordDailyStart(userId: string, day: string): Promise<void> {
   await query(
@@ -55,7 +94,7 @@ export async function dailyElapsedMs(userId: string, day: string): Promise<numbe
 }
 
 /**
- * Every solve time for a day, fastest first. Test accounts (@example.test,
+ * Every solve time for a day, accounts and guests, fastest first. Test accounts (@example.test,
  * any subdomain of it, trailing dot allowed) are left out, same as the rated leaderboard.
  * TODO: at large scale, pre-aggregate (histogram per day) instead of loading every row.
  */
@@ -65,7 +104,9 @@ export async function dailySolveTimes(day: string): Promise<number[]> {
        FROM daily_solves d
        JOIN users u ON u.id = d.user_id
       WHERE d.day = $1 AND NOT ${testEmailSql('u.email_lower')}
-   ORDER BY d.time_ms`,
+      UNION ALL
+     SELECT time_ms FROM daily_guest_solves WHERE day = $1
+   ORDER BY time_ms`,
     [day],
   );
   return rows.map((r) => r.time_ms);

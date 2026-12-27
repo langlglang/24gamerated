@@ -62,6 +62,20 @@ function inDay(day: string, at: number): boolean {
   return at >= dayStart && at < dayStart + DAY_MS;
 }
 
+let lastIssued = 0;
+
+/**
+ * The issue time for a new ticket: now, nudged on by a millisecond when another
+ * ticket already has it. A guest's run is identified by this time, so two
+ * players opening the puzzle in the same instant must not share one. (There is
+ * only ever one server instance.) Never nudged past the end of the UTC day.
+ */
+export function uniqueIssueTime(day: string, now: number = Date.now()): number {
+  const next = lastIssued >= now && inDay(day, lastIssued + 1) ? lastIssued + 1 : now;
+  lastIssued = next;
+  return next;
+}
+
 export function signStartTicket(day: string, issuedAt: number = Date.now()): string {
   if (!isDailyKey(day)) throw new RangeError(`not a daily key: ${day}`);
   if (!Number.isSafeInteger(issuedAt) || issuedAt < 0) throw new RangeError('bad issue time');

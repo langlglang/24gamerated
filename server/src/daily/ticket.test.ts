@@ -3,6 +3,7 @@ import {
   resetTicketKeyForTests,
   signSolveReceipt,
   signStartTicket,
+  uniqueIssueTime,
   verifySolveReceipt,
   verifyStartTicket,
 } from './ticket.js';
@@ -29,6 +30,14 @@ describe('daily start tickets', () => {
     expect(verifyStartTicket(t, DAY, LATER)).toBe(ISSUED);
     // Same inputs, same ticket.
     expect(signStartTicket(DAY, ISSUED)).toBe(t);
+  });
+
+  it('never gives two tickets the same issue time, and stays inside the day', () => {
+    const times = [0, 1, 2].map(() => uniqueIssueTime(DAY, ISSUED));
+    expect(times).toEqual([ISSUED, ISSUED + 1, ISSUED + 2]);
+    expect(uniqueIssueTime(DAY, LATER)).toBe(LATER);
+    const lastMs = DAY_START + 86_400_000 - 1;
+    expect([uniqueIssueTime(DAY, lastMs), uniqueIssueTime(DAY, lastMs)]).toEqual([lastMs, lastMs]);
   });
 
   it('only counts for the day it was issued for', () => {

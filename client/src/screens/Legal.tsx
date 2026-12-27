@@ -61,7 +61,8 @@ function Privacy() {
         <p>
           <strong>Playing as a guest:</strong> no account is needed. We don’t ask for your name or
           email. The display name you type in a room is shown to the other players in that room
-          and isn’t kept after the room closes.
+          and isn’t kept after the room closes. If you solve the daily puzzle, we keep your solve
+          time so it counts in that day’s results, with nothing that says who you are.
         </p>
         <p>
           <strong>If you create an account:</strong> your email address, your username, and your

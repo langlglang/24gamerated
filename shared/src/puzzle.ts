@@ -273,6 +273,8 @@ export interface DailySolveRequest {
 export interface DailyGuestSolveResponse {
   readonly timeMs: number;
   readonly solveReceipt: string;
+  /** The day's curve with this solve counted; null when it couldn't be recorded (no database). */
+  readonly stats: DailyStatsView | null;
 }
 
 /** Machine-readable reason on a refused daily solve, so a client knows whether retrying can help. */
@@ -297,7 +299,8 @@ export interface DailyStatsView {
   readonly medianMs: number | null;
   readonly buckets: readonly SolveTimeBucket[];
   /**
-   * Present when the request was signed in and that player has solved.
+   * Present when the request was signed in and that player has solved, or when
+   * it answers a guest's own solve.
    * `fasterThanPct` is null when nobody else has solved yet (no one to be faster than).
    */
   readonly mine: { readonly timeMs: number; readonly fasterThanPct: number | null } | null;

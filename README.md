@@ -159,6 +159,11 @@ One puzzle a day, the same for everyone. Solve time is the only measure.
   `POST /api/daily/guest-solve`, which checks it and returns a signed receipt (start and finish);
   after signing in the client posts that receipt (before its signed-in fetch), and the stored time
   ends at the receipt's finish, so time spent on the sign-in form doesn't count.
+- **Guests count too.** `guest-solve` stores the time in `daily_guest_solves`, keyed by the start
+  ticket's issue time (unique per ticket) and nothing about the person. Posting the same run again
+  returns the stored time; signing in moves the run to the account, so nobody is counted twice.
+  New guest results are capped at 60 per address per 10 minutes. A guest who clears their browser
+  can play again and be counted again: that is the price of not requiring an account.
 - **No start, no count.** With neither a recorded start nor a valid ticket for that day, the solve is
   refused (400, `code: 'no-start'`) and not stored, so it never reaches the curve. Under 3 s of
   server-measured time is refused (`code: 'too-fast'`; the client may retry, which only measures
@@ -175,7 +180,8 @@ or yesterday's puzzle; body `{ day, steps, startTicket, solveReceipt? }`; refusa
 `bad-steps`, `not-target`, `no-start` are final, `too-fast` is not), `GET /api/daily/stats?day=`
 (public; includes your own time and faster-than % when signed in, `fasterThanPct: null` when nobody
 else has solved), `POST /api/daily/guest-solve` (no account; body `{ day, steps, startTicket }`;
-returns `{ timeMs, solveReceipt }`; stores nothing). Tables: `daily_solves` (migration `004`) and `daily_starts` (migration `005`).
+returns `{ timeMs, solveReceipt, stats }`). Tables: `daily_solves` (migration `004`), `daily_starts`
+(migration `005`) and `daily_guest_solves` (migration `008`).
 The old 13-hand daily's `daily_results` and `follows` tables are left in place, unused.
 
 ## Layout
